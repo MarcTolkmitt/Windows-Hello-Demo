@@ -46,7 +46,7 @@ namespace WindowsHelloDemo
     public sealed class HelloSignIn
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.1.3";
+        public static readonly string version = "0.1.4";
 
         const string keyName = "Windows-Hello-Demo";
 
@@ -54,6 +54,17 @@ namespace WindowsHelloDemo
         readonly string file;
         SignInKind kind = SignInKind.None;
         long expiry = long.MaxValue;
+        long questionEnd;
+
+        /// <summary>
+        /// Seconds left to answer the open question of any variant, 0 without a question.
+        /// </summary>
+        public int QuestionSeconds => Math.Max( hello.QuestionSeconds, WindowsHello.SecondsLeft( questionEnd ) );
+
+        /// <summary>
+        /// Seconds left of the session, 0 without a session.
+        /// </summary>
+        public int SessionSeconds => Kind == SignInKind.Session ? WindowsHello.SecondsLeft( expiry ) : 0;
 
         /// <summary>
         /// standard constructor
@@ -198,7 +209,7 @@ namespace WindowsHelloDemo
                     File.Delete( file );
                 return ( new HelloAnswer( true, result.Status == KeyCredentialStatus.Success ? "key deleted"
                     : fileExisted ? "only the file was there, deleted" : "there was no key" ) );
-            } ) );
+            }, asks: false ) );
         }   // end: Task DeleteKey
 
         /// <summary>
@@ -221,10 +232,12 @@ namespace WindowsHelloDemo
         /// <summary>
         /// One place for time limit, cancelling and errors: all of them count as not confirmed.
         /// </summary>
-        async Task<HelloAnswer> Guarded( CancellationToken cancel, Func<CancellationToken, Task<HelloAnswer>> action )
+        async Task<HelloAnswer> Guarded( CancellationToken cancel, Func<CancellationToken, Task<HelloAnswer>> action, bool asks = true )
         {
             using CancellationTokenSource limitSource = CancellationTokenSource.CreateLinkedTokenSource( cancel );
             limitSource.CancelAfter( TimeSpan.FromSeconds( 60 ) );
+            if ( asks )
+                questionEnd = Environment.TickCount64 + 60000;
             try
             {
                 return ( await action( limitSource.Token ) );
@@ -239,6 +252,10 @@ namespace WindowsHelloDemo
                 SignOut( );
                 return ( new HelloAnswer( false, "error: " + error.Message ) );
             }   // end: never let pass
+            finally
+            {
+                questionEnd = 0;
+            }
         }   // end: Task Guarded
 
         static string InWords( KeyCredentialStatus status )

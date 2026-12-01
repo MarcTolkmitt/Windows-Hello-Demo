@@ -29,7 +29,7 @@ namespace WindowsHelloDemo
         /// created on: 01.12.26
         /// last edit: 01.12.26
         /// </summary>
-        Version version = new Version( "0.1.8" );
+        Version version = new Version( "0.1.9" );
 
         readonly WindowsHello hello = new WindowsHello( );
         readonly CancellationTokenSource closing = new CancellationTokenSource( );
@@ -175,8 +175,12 @@ namespace WindowsHelloDemo
         private void ShowState( )
         {
             SignInKind kind = signIn.Kind;
-            textStatus.Text = Description( );
-            statusBorder.Background = kind == SignInKind.None ? System.Windows.Media.Brushes.LightGray : System.Windows.Media.Brushes.LightGreen;
+            int question = signIn.QuestionSeconds;
+            int session = signIn.SessionSeconds;
+            textStatus.Text = question > 0 ? $"Windows Hello asks: please confirm, {question} s left"
+                : session > 0 ? $"{Description( )}, {session} s left" : Description( );
+            statusBorder.Background = question > 0 || ( session > 0 && session <= 10 ) ? System.Windows.Media.Brushes.Orange
+                : kind == SignInKind.None ? System.Windows.Media.Brushes.LightGray : System.Windows.Media.Brushes.LightGreen;
             contentBorder.Visibility = kind == SignInKind.None ? Visibility.Collapsed : Visibility.Visible;
             menuContent.IsEnabled = kind != SignInKind.None;
             menuSignOut.IsEnabled = kind != SignInKind.None;

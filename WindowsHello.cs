@@ -32,10 +32,24 @@ namespace WindowsHelloDemo
     public sealed class WindowsHello
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.1.1";
+        public static readonly string version = "0.1.2";
 
         // only one question at a time
         readonly SemaphoreSlim gate = new SemaphoreSlim( 1, 1 );
+        long questionEnd;
+
+        /// <summary>
+        /// Seconds left to answer the open question, 0 without a question.
+        /// </summary>
+        public int QuestionSeconds => SecondsLeft( questionEnd );
+
+        /// <summary>
+        /// Started seconds until the given tick, 0 if it is over or not set.
+        /// </summary>
+        internal static int SecondsLeft( long end )
+        {
+            return ( end == 0 ? 0 : ( int ) Math.Max( 0, ( end - Environment.TickCount64 + 999 ) / 1000 ) );
+        }   // end: int SecondsLeft
 
         /// <summary>
         /// Reads whether Windows Hello can be used on this computer.
@@ -69,6 +83,7 @@ namespace WindowsHelloDemo
             try
             {
                 limitSource.CancelAfter( limit );
+                questionEnd = Environment.TickCount64 + ( long ) limit.TotalMilliseconds;
                 UserConsentVerificationResult result = await UserConsentVerifierInterop
                     .RequestVerificationForWindowAsync( window, reason ).AsTask( limitSource.Token );
                 return ( new HelloAnswer( result == UserConsentVerificationResult.Verified, result switch
@@ -93,6 +108,7 @@ namespace WindowsHelloDemo
             }   // end: never let pass
             finally
             {
+                questionEnd = 0;
                 gate.Release( );
             }
         }   // end: Task Ask
