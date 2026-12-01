@@ -1,0 +1,30 @@
+<Window x:Class="WindowsHelloDemo.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:local="clr-namespace:WindowsHelloDemo"
+        mc:Ignorable="d"
+        Title="Windows-Hello-Demo" Height="1000" Width="800" Left="0" Top="0" Closing="Window_Closing">
+
+    <DockPanel LastChildFill="False" HorizontalAlignment="Stretch" Height="NaN" Margin="0,0,0,0" VerticalAlignment="Stretch" Width="NaN">
+        <Menu x:Name="mainMenu" Width="800" DockPanel.Dock="Top" Height="20">
+            <MenuItem Header="_File">
+                <MenuItem Header="_Quit" Click="MenuQuit_Click"/>
+            </MenuItem>
+            <MenuItem x:Name="menuHello" Header="_Windows Hello">
+                <MenuItem x:Name="menuVerfuegbar" Header="_Verfügbarkeit prüfen" Click="MenuVerfuegbar_Click"/>
+                <MenuItem x:Name="menuFragen" Header="_Finger fragen (60 s)" Click="MenuFragen_Click"/>
+                <MenuItem x:Name="menuKurz" Header="Finger fragen, _Zeitlimit 10 s" Click="MenuKurz_Click"/>
+                <MenuItem x:Name="menuGeschuetzt" Header="_Geschützten Text zeigen" Click="MenuGeschuetzt_Click"/>
+            </MenuItem>
+        </Menu>
+        <ScrollViewer x:Name="textScroll" VerticalScrollBarVisibility="Visible" HorizontalScrollBarVisibility="Auto" DockPanel.Dock="Top" Margin="10">
+            <TextBlock x:Name="textBlock" TextWrapping="Wrap" HorizontalAlignment="Left" Margin="10"/>
+
+        </ScrollViewer>
+
+    </DockPanel>
+
+</Window>
+

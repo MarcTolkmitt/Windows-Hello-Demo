@@ -1,0 +1,9 @@
+<Project>
+
+  <!-- Bauausgabe ausserhalb von OneDrive -->
+  <PropertyGroup Condition="'$(UsingMicrosoftNETSdk)' == 'true'">
+    <UseArtifactsOutput>true</UseArtifactsOutput>
+    <ArtifactsPath>$(LOCALAPPDATA)\Build\Windows-Hello-Demo</ArtifactsPath>
+  </PropertyGroup>
+
+</Project>
