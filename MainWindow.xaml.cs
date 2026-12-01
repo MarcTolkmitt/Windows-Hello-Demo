@@ -30,7 +30,7 @@ namespace WindowsHelloDemo
         /// created on: 01.12.26
         /// last edit: 01.12.26
         /// </summary>
-        Version version = new Version( "0.1.1" );
+        Version version = new Version( "0.1.2" );
 
         readonly WindowsHello hello = new WindowsHello( );
         readonly CancellationTokenSource schliessen = new CancellationTokenSource( );
@@ -43,7 +43,7 @@ namespace WindowsHelloDemo
             InitializeComponent();
 
             Display( "Init ... ok" );
-            Display( $"Windows-Hello-Demo {version}, WindowsHello {WindowsHello.version}" );
+            Display( $"Windows-Hello-Demo {version}, App {App.version}, WindowsHello {WindowsHello.version}" );
 
         }   // end: public MainWindow
 
