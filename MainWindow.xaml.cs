@@ -29,13 +29,13 @@ namespace WindowsHelloDemo
         /// created on: 01.12.26
         /// last edit: 01.12.26
         /// </summary>
-        Version version = new Version( "0.1.7" );
+        Version version = new Version( "0.1.8" );
 
         readonly WindowsHello hello = new WindowsHello( );
-        readonly CancellationTokenSource schliessen = new CancellationTokenSource( );
-        readonly HelloAnmeldung anmeldung;
-        readonly System.Windows.Threading.DispatcherTimer uhr = new System.Windows.Threading.DispatcherTimer( );
-        AnmeldeArt gezeigt = AnmeldeArt.Keine;
+        readonly CancellationTokenSource closing = new CancellationTokenSource( );
+        readonly HelloSignIn signIn;
+        readonly System.Windows.Threading.DispatcherTimer timer = new System.Windows.Threading.DispatcherTimer( );
+        SignInKind shown = SignInKind.None;
 
         /// <summary>
         /// standard constructor
@@ -45,15 +45,15 @@ namespace WindowsHelloDemo
             InitializeComponent();
             Height = Math.Min( Height, SystemParameters.WorkArea.Height );
 
-            anmeldung = new HelloAnmeldung( hello, System.IO.Path.Combine(
-                Environment.GetFolderPath( Environment.SpecialFolder.LocalApplicationData ), "Windows-Hello-Demo", "schluessel.pub" ) );
-            Microsoft.Win32.SystemEvents.SessionSwitch += SitzungGewechselt;
-            uhr.Interval = TimeSpan.FromMilliseconds( 200 );
-            uhr.Tick += ( s, e ) => StandAnzeigen( );
-            uhr.Start( );
+            signIn = new HelloSignIn( hello, System.IO.Path.Combine(
+                Environment.GetFolderPath( Environment.SpecialFolder.LocalApplicationData ), "Windows-Hello-Demo", "key.pub" ) );
+            Microsoft.Win32.SystemEvents.SessionSwitch += SessionSwitched;
+            timer.Interval = TimeSpan.FromMilliseconds( 200 );
+            timer.Tick += ( s, e ) => ShowState( );
+            timer.Start( );
 
             Display( "Init ... ok" );
-            Display( $"Windows-Hello-Demo {version}, App {App.version}, WindowsHello {WindowsHello.version}, HelloAnmeldung {HelloAnmeldung.version}" );
+            Display( $"Windows-Hello-Demo {version}, App {App.version}, WindowsHello {WindowsHello.version}, HelloSignIn {HelloSignIn.version}" );
 
         }   // end: public MainWindow
 
@@ -64,10 +64,10 @@ namespace WindowsHelloDemo
         /// <param name="e">send parameter from it</param>
         private void Window_Closing( object? sender, System.ComponentModel.CancelEventArgs e )
         {
-            Microsoft.Win32.SystemEvents.SessionSwitch -= SitzungGewechselt;
-            uhr.Stop( );
-            anmeldung.Abmelden( );
-            schliessen.Cancel( );
+            Microsoft.Win32.SystemEvents.SessionSwitch -= SessionSwitched;
+            timer.Stop( );
+            signIn.SignOut( );
+            closing.Cancel( );
 
         }   // end: private void Window_Closing
 
@@ -83,12 +83,12 @@ namespace WindowsHelloDemo
 
         }   // end: MenuQuit_Click
 
-        // ---------------------------------------------     Hello-Anmeldung
+        // ---------------------------------------------     Hello sign-in
 
         /// <summary>
-        /// Windows wurde gesperrt oder der Nutzer gewechselt: abmelden
+        /// Windows what locked or the user switched: sign out
         /// </summary>
-        private void SitzungGewechselt( object sender, Microsoft.Win32.SessionSwitchEventArgs e )
+        private void SessionSwitched( object sender, Microsoft.Win32.SessionSwitchEventArgs e )
         {
             if ( e.Reason != Microsoft.Win32.SessionSwitchReason.SessionLock
                 && e.Reason != Microsoft.Win32.SessionSwitchReason.ConsoleDisconnect
@@ -96,193 +96,193 @@ namespace WindowsHelloDemo
                 return;
             Dispatcher.BeginInvoke( ( ) =>
             {
-                if ( anmeldung.Art == AnmeldeArt.Keine )
+                if ( signIn.Kind == SignInKind.None )
                     return;
-                anmeldung.Abmelden( );
-                Display( "Windows gesperrt: abgemeldet." );
+                signIn.SignOut( );
+                Display( "Windows locked: signed out." );
             } );
 
-        }   // end: SitzungGewechselt
+        }   // end: SessionSwitched
 
         private async void MenuV1_Click( object sender, RoutedEventArgs e )
         {
-            await Ausfuehren( async ( ) => Zeige( "Variante 1",
-                await anmeldung.Bestaetigen( new WindowInteropHelper( this ).Handle, schliessen.Token ) ) );
+            await Execute( async ( ) => ShowAnswer( "Variant 1",
+                await signIn.Confirm( new WindowInteropHelper( this ).Handle, closing.Token ) ) );
 
         }   // end: MenuV1_Click
 
-        private async void MenuV2Anlegen_Click( object sender, RoutedEventArgs e )
+        private async void MenuV2Create_Click( object sender, RoutedEventArgs e )
         {
-            await Ausfuehren( async ( ) => Zeige( "Variante 2, anlegen", await anmeldung.SchluesselAnlegen( schliessen.Token ) ) );
+            await Execute( async ( ) => ShowAnswer( "Variant 2, create", await signIn.CreateKey( closing.Token ) ) );
 
-        }   // end: MenuV2Anlegen_Click
+        }   // end: MenuV2Create_Click
 
         private async void MenuV2_Click( object sender, RoutedEventArgs e )
         {
-            await Ausfuehren( async ( ) => Zeige( "Variante 2", await anmeldung.SchluesselAnmelden( schliessen.Token ) ) );
+            await Execute( async ( ) => ShowAnswer( "Variant 2", await signIn.SignInWithKey( closing.Token ) ) );
 
         }   // end: MenuV2_Click
 
-        private async void MenuV2Loeschen_Click( object sender, RoutedEventArgs e )
+        private async void MenuV2Delete_Click( object sender, RoutedEventArgs e )
         {
-            await Ausfuehren( async ( ) => Zeige( "Variante 2, löschen", await anmeldung.SchluesselLoeschen( schliessen.Token ) ) );
+            await Execute( async ( ) => ShowAnswer( "Variant 2, delete", await signIn.DeleteKey( closing.Token ) ) );
 
-        }   // end: MenuV2Loeschen_Click
+        }   // end: MenuV2Delete_Click
 
         private async void MenuV3_Click( object sender, RoutedEventArgs e )
         {
-            await Ausfuehren( async ( ) => Zeige( "Variante 3", await anmeldung.SitzungBeginnen(
-                new WindowInteropHelper( this ).Handle, TimeSpan.FromSeconds( 60 ), schliessen.Token ) ) );
+            await Execute( async ( ) => ShowAnswer( "Variant 3", await signIn.StartSession(
+                new WindowInteropHelper( this ).Handle, TimeSpan.FromSeconds( 60 ), closing.Token ) ) );
 
         }   // end: MenuV3_Click
 
-        private void MenuInhalt_Click( object sender, RoutedEventArgs e )
+        private void MenuContent_Click( object sender, RoutedEventArgs e )
         {
-            if ( anmeldung.Art == AnmeldeArt.Keine )
-                Display( "Inhalt verborgen: niemand ist angemeldet." );
+            if ( signIn.Kind == SignInKind.None )
+                Display( "Content hidden: nobody is signed in." );
             else
-                Display( $"Inhalt für Angemeldete ( {Beschreibung( )} )." );
+                Display( $"Content for signed-in users ( {Description( )} )." );
 
-        }   // end: MenuInhalt_Click
+        }   // end: MenuContent_Click
 
         private async void MenuStatus_Click( object sender, RoutedEventArgs e )
         {
-            await Ausfuehren( async ( ) =>
-                Display( $"Status: {Beschreibung( )}, Schlüssel möglich: {( await anmeldung.SchluesselMoeglich( ) ? "ja" : "nein" )}" ) );
+            await Execute( async ( ) =>
+                Display( $"Status: {Description( )}, keys possible: {( await signIn.KeysSupported( ) ? "yes" : "no" )}" ) );
 
         }   // end: MenuStatus_Click
 
-        private void MenuAbmelden_Click( object sender, RoutedEventArgs e )
+        private void MenuSignOut_Click( object sender, RoutedEventArgs e )
         {
-            anmeldung.Abmelden( );
-            Display( "Abgemeldet." );
-            StandAnzeigen( );
+            signIn.SignOut( );
+            Display( "Signed out." );
+            ShowState( );
 
-        }   // end: MenuAbmelden_Click
+        }   // end: MenuSignOut_Click
 
         /// <summary>
-        /// zeigt die Antwort und danach den wirklichen Stand
+        /// shows the answer and then the real state
         /// </summary>
-        private void Zeige( string was, HelloAntwort antwort )
+        private void ShowAnswer( string what, HelloAnswer answer )
         {
-            Display( $"{was}: {antwort.Text}. Stand: {Beschreibung( )}" );
+            Display( $"{what}: {answer.Text}. State: {Description( )}" );
 
-        }   // end: Zeige
+        }   // end: ShowAnswer
 
         /// <summary>
-        /// Stand in der Statuszeile; bei Ablauf wird sofort reagiert: Inhalt weg, Meldung, Menue
+        /// state in the status line; reacts at once when a session expires: content hidden, message, menu
         /// </summary>
-        private void StandAnzeigen( )
+        private void ShowState( )
         {
-            AnmeldeArt art = anmeldung.Art;
-            textStatus.Text = Beschreibung( );
-            statusRahmen.Background = art == AnmeldeArt.Keine ? System.Windows.Media.Brushes.LightGray : System.Windows.Media.Brushes.LightGreen;
-            inhaltRahmen.Visibility = art == AnmeldeArt.Keine ? Visibility.Collapsed : Visibility.Visible;
-            menuInhalt.IsEnabled = art != AnmeldeArt.Keine;
-            menuAbmelden.IsEnabled = art != AnmeldeArt.Keine;
-            if ( gezeigt == AnmeldeArt.Sitzung && art == AnmeldeArt.Keine && anmeldung.Abgelaufen )
-                Display( "Sitzung abgelaufen: abgemeldet, Inhalt verborgen." );
-            gezeigt = art;
+            SignInKind kind = signIn.Kind;
+            textStatus.Text = Description( );
+            statusBorder.Background = kind == SignInKind.None ? System.Windows.Media.Brushes.LightGray : System.Windows.Media.Brushes.LightGreen;
+            contentBorder.Visibility = kind == SignInKind.None ? Visibility.Collapsed : Visibility.Visible;
+            menuContent.IsEnabled = kind != SignInKind.None;
+            menuSignOut.IsEnabled = kind != SignInKind.None;
+            if ( shown == SignInKind.Session && kind == SignInKind.None && signIn.Expired )
+                Display( "Session expired: signed out, content hidden." );
+            shown = kind;
 
-        }   // end: StandAnzeigen
+        }   // end: ShowState
 
-        private string Beschreibung( )
+        private string Description( )
         {
-            AnmeldeArt art = anmeldung.Art;
-            return ( art switch
-            {   // Stand in Worten
-                AnmeldeArt.Bestaetigung => "angemeldet mit Bestätigung",
-                AnmeldeArt.Schluessel => "angemeldet mit Schlüssel",
-                AnmeldeArt.Sitzung => "angemeldet für eine Sitzung",
-                _ => "nicht angemeldet"
-            } );   // ende: Stand in Worten
+            SignInKind kind = signIn.Kind;
+            return ( kind switch
+            {   // state in words
+                SignInKind.Confirmation => "signed in with confirmation",
+                SignInKind.Key => "signed in with key",
+                SignInKind.Session => "signed in for a session",
+                _ => "not signed in"
+            } );   // end: state in words
 
-        }   // end: Beschreibung
+        }   // end: Description
 
         // ---------------------------------------------     Windows Hello
 
         /// <summary>
-        /// handler function -> liest nur, fragt nicht
+        /// handler function -> only reads, does not ask
         /// </summary>
-        private async void MenuVerfuegbar_Click( object sender, RoutedEventArgs e )
+        private async void MenuAvailable_Click( object sender, RoutedEventArgs e )
         {
-            await Ausfuehren( async ( ) =>
+            await Execute( async ( ) =>
             {
-                HelloAntwort antwort = await hello.Verfuegbar( );
-                Display( "Windows Hello: " + antwort.Text );
+                HelloAnswer answer = await hello.Available( );
+                Display( "Windows Hello: " + answer.Text );
             } );
 
-        }   // end: MenuVerfuegbar_Click
+        }   // end: MenuAvailable_Click
 
         /// <summary>
-        /// handler function -> Abfrage mit 60 s
+        /// handler function -> question with 60 s
         /// </summary>
-        private async void MenuFragen_Click( object sender, RoutedEventArgs e )
+        private async void MenuAsk_Click( object sender, RoutedEventArgs e )
         {
-            await Ausfuehren( async ( ) => await Fragen( "Demo: Bitte bestätigen.", 60 ) );
+            await Execute( async ( ) => await Ask( "Demo: please confirm.", 60 ) );
 
-        }   // end: MenuFragen_Click
+        }   // end: MenuAsk_Click
 
         /// <summary>
-        /// handler function -> Abfrage mit 10 s, zum Ausprobieren des Zeitlimits
+        /// handler function -> question with 10 s, to try the time limit
         /// </summary>
-        private async void MenuKurz_Click( object sender, RoutedEventArgs e )
+        private async void MenuShort_Click( object sender, RoutedEventArgs e )
         {
-            await Ausfuehren( async ( ) => await Fragen( "Demo Zeitlimit: 10 s nichts tun.", 10 ) );
+            await Execute( async ( ) => await Ask( "Demo time limit: do nothing for 10 s.", 10 ) );
 
-        }   // end: MenuKurz_Click
+        }   // end: MenuShort_Click
 
         /// <summary>
-        /// handler function -> der Text erscheint nur nach Bestaetigung
+        /// handler function -> the text appears only after confirmation
         /// </summary>
-        private async void MenuGeschuetzt_Click( object sender, RoutedEventArgs e )
+        private async void MenuProtected_Click( object sender, RoutedEventArgs e )
         {
-            await Ausfuehren( async ( ) =>
+            await Execute( async ( ) =>
             {
-                if ( await Fragen( "Demo: geschützten Text zeigen.", 60 ) )
-                    Display( "Geschützter Text: Diese Zeile gibt es nur nach der Bestätigung." );
+                if ( await Ask( "Demo: show protected text.", 60 ) )
+                    Display( "Protected text: this line exists only after the confirmation." );
                 else
-                    Display( "Geschützter Text bleibt verborgen." );
+                    Display( "Protected text stays hidden." );
             } );
 
-        }   // end: MenuGeschuetzt_Click
+        }   // end: MenuProtected_Click
 
         /// <summary>
-        /// fragt Windows Hello und zeigt die Antwort
+        /// asks Windows Hello and shows the answer
         /// </summary>
-        /// <returns>true nur bei Bestaetigung</returns>
-        private async Task<bool> Fragen( string grund, int sekunden )
+        /// <returns>true only if confirmed</returns>
+        private async Task<bool> Ask( string reason, int seconds )
         {
-            IntPtr fenster = new WindowInteropHelper( this ).Handle;
-            HelloAntwort antwort = await hello.Fragen( fenster, grund, TimeSpan.FromSeconds( sekunden ), schliessen.Token );
-            Display( $"Antwort: {antwort.Text}, durchgelassen: {( antwort.Bestaetigt ? "ja" : "nein" )}" );
-            return ( antwort.Bestaetigt );
+            IntPtr window = new WindowInteropHelper( this ).Handle;
+            HelloAnswer answer = await hello.Ask( window, reason, TimeSpan.FromSeconds( seconds ), closing.Token );
+            Display( $"Answer: {answer.Text}, let pass: {( answer.Confirmed ? "yes" : "no" )}" );
+            return ( answer.Confirmed );
 
-        }   // end: Fragen
+        }   // end: Ask
 
         /// <summary>
-        /// eine Stelle fuer alle Fehler; sperrt die Punkte, solange eine Aktion laeuft
+        /// one place for all errors; disables the menus while an action is running
         /// </summary>
-        private async Task Ausfuehren( Func<Task> helloCall)
+        private async Task Execute( Func<Task> helloCall)
         {
             menuHello.IsEnabled = false;
-            menuAnmeldung.IsEnabled = false;
+            menuSignIn.IsEnabled = false;
             try
             {
                 await helloCall( );
             }
-            catch ( Exception fehler )
-            {   // anzeigen, Programm laeuft weiter
-                Display( "Fehler: " + fehler.Message );
-            }   // ende: anzeigen, Programm laeuft weiter
+            catch ( Exception error )
+            {   // show it, the program goes on
+                Display( "Error: " + error.Message );
+            }   // end: show it, the program goes on
             finally
             {
                 menuHello.IsEnabled = true;
-                menuAnmeldung.IsEnabled = true;
-                StandAnzeigen( );
+                menuSignIn.IsEnabled = true;
+                ShowState( );
             }
 
-        }   // end: Ausfuehren
+        }   // end: Execute
 
         // ---------------------------------------------     helper functions
 

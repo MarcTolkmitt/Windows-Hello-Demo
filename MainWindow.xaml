@@ -12,29 +12,29 @@
             <MenuItem Header="_File">
                 <MenuItem Header="_Quit" Click="MenuQuit_Click"/>
             </MenuItem>
-            <MenuItem x:Name="menuAnmeldung" Header="Hello-_Anmeldung">
-                <MenuItem x:Name="menuV1" Header="Variante _1: Bestätigung" Click="MenuV1_Click"/>
-                <MenuItem x:Name="menuV2Anlegen" Header="Variante _2: Schlüssel anlegen" Click="MenuV2Anlegen_Click"/>
-                <MenuItem x:Name="menuV2" Header="Variante 2: mit _Schlüssel anmelden" Click="MenuV2_Click"/>
-                <MenuItem x:Name="menuV2Loeschen" Header="Variante 2: Schlüssel _löschen" Click="MenuV2Loeschen_Click"/>
-                <MenuItem x:Name="menuV3" Header="Variante _3: Sitzung, 60 s" Click="MenuV3_Click"/>
+            <MenuItem x:Name="menuSignIn" Header="Hello _sign-in">
+                <MenuItem x:Name="menuV1" Header="Variant _1: confirmation" Click="MenuV1_Click"/>
+                <MenuItem x:Name="menuV2Create" Header="Variant _2: create key" Click="MenuV2Create_Click"/>
+                <MenuItem x:Name="menuV2" Header="Variant 2: sign in with _key" Click="MenuV2_Click"/>
+                <MenuItem x:Name="menuV2Delete" Header="Variant 2: _delete key" Click="MenuV2Delete_Click"/>
+                <MenuItem x:Name="menuV3" Header="Variant _3: session, 60 s" Click="MenuV3_Click"/>
                 <Separator/>
-                <MenuItem x:Name="menuInhalt" Header="_Inhalt für Angemeldete" Click="MenuInhalt_Click"/>
+                <MenuItem x:Name="menuContent" Header="_Content for signed-in users" Click="MenuContent_Click"/>
                 <MenuItem x:Name="menuStatus" Header="S_tatus" Click="MenuStatus_Click"/>
-                <MenuItem x:Name="menuAbmelden" Header="A_bmelden" Click="MenuAbmelden_Click"/>
+                <MenuItem x:Name="menuSignOut" Header="Sign _out" Click="MenuSignOut_Click"/>
             </MenuItem>
             <MenuItem x:Name="menuHello" Header="_Windows Hello">
-                <MenuItem x:Name="menuVerfuegbar" Header="_Verfügbarkeit prüfen" Click="MenuVerfuegbar_Click"/>
-                <MenuItem x:Name="menuFragen" Header="_Finger fragen (60 s)" Click="MenuFragen_Click"/>
-                <MenuItem x:Name="menuKurz" Header="Finger fragen, _Zeitlimit 10 s" Click="MenuKurz_Click"/>
-                <MenuItem x:Name="menuGeschuetzt" Header="_Geschützten Text zeigen" Click="MenuGeschuetzt_Click"/>
+                <MenuItem x:Name="menuAvailable" Header="Check _availability" Click="MenuAvailable_Click"/>
+                <MenuItem x:Name="menuAsk" Header="Ask for the _finger (60 s)" Click="MenuAsk_Click"/>
+                <MenuItem x:Name="menuShort" Header="Ask for the finger, time _limit 10 s" Click="MenuShort_Click"/>
+                <MenuItem x:Name="menuProtected" Header="Show _protected text" Click="MenuProtected_Click"/>
             </MenuItem>
         </Menu>
-        <Border x:Name="statusRahmen" DockPanel.Dock="Bottom" Background="#FFEEEEEE" Padding="10,4">
-            <TextBlock x:Name="textStatus" FontSize="16" Text="nicht angemeldet"/>
+        <Border x:Name="statusBorder" DockPanel.Dock="Bottom" Background="#FFEEEEEE" Padding="10,4">
+            <TextBlock x:Name="textStatus" FontSize="16" Text="not signed in"/>
         </Border>
-        <Border x:Name="inhaltRahmen" DockPanel.Dock="Top" Margin="10,10,10,0" Padding="10" Background="#FFE3F1E3" Visibility="Collapsed">
-            <TextBlock x:Name="textInhalt" FontSize="16" Text="Inhalt für Angemeldete: sichtbar, solange die Anmeldung gilt."/>
+        <Border x:Name="contentBorder" DockPanel.Dock="Top" Margin="10,10,10,0" Padding="10" Background="#FFE3F1E3" Visibility="Collapsed">
+            <TextBlock x:Name="textContent" FontSize="16" Text="Content for signed-in users: visible as long as the sign-in is valid."/>
         </Border>
         <ScrollViewer x:Name="textScroll" VerticalScrollBarVisibility="Visible" HorizontalScrollBarVisibility="Auto" DockPanel.Dock="Top" Margin="10">
             <TextBlock x:Name="textBlock" TextWrapping="Wrap" HorizontalAlignment="Left" Margin="10"/>
