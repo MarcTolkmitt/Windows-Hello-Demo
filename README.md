@@ -98,5 +98,6 @@ State 01.12.2026, one computer ( Windows 11, fingerprint reader ). The tests are
 |variant 2 cancelled in the Windows dialog: nobody may be signed in afterwards|by hand|cancelled, not signed in|
 |the dialog of variant 2 has no link to the window: does it appear in front?|by hand, one computer|in front of the window|
 |locking Windows while signed in ( variant 3 )|by hand|signed out|
+|end of the session after the real 60 s ( variant 3 )|by hand, the time itself was not measured|signed out, content hidden|
 
-Not tested: closing the program while Hello asks, the end of the session after the real 60 s, a refused finger up to the end, the PIN instead of the finger, a computer without Hello.
+Not tested: closing the program while Hello asks, a refused finger up to the end, the PIN instead of the finger, a computer without Hello.
