@@ -7,8 +7,8 @@
         mc:Ignorable="d"
         Title="Windows-Hello-Demo" Height="1000" Width="800" Left="0" Top="0" Closing="Window_Closing">
 
-    <DockPanel LastChildFill="False" HorizontalAlignment="Stretch" Height="NaN" Margin="0,0,0,0" VerticalAlignment="Stretch" Width="NaN">
-        <Menu x:Name="mainMenu" Width="800" DockPanel.Dock="Top" Height="20">
+    <DockPanel LastChildFill="True" HorizontalAlignment="Stretch" Height="NaN" Margin="0,0,0,0" VerticalAlignment="Stretch" Width="NaN">
+        <Menu x:Name="mainMenu" DockPanel.Dock="Top" Height="20">
             <MenuItem Header="_File">
                 <MenuItem Header="_Quit" Click="MenuQuit_Click"/>
             </MenuItem>

@@ -30,7 +30,7 @@ namespace WindowsHelloDemo
         /// created on: 01.12.26
         /// last edit: 01.12.26
         /// </summary>
-        Version version = new Version( "0.1.2" );
+        Version version = new Version( "0.1.3" );
 
         readonly WindowsHello hello = new WindowsHello( );
         readonly CancellationTokenSource schliessen = new CancellationTokenSource( );
@@ -41,6 +41,7 @@ namespace WindowsHelloDemo
         public MainWindow( )
         {
             InitializeComponent();
+            Height = Math.Min( Height, SystemParameters.WorkArea.Height );
 
             Display( "Init ... ok" );
             Display( $"Windows-Hello-Demo {version}, App {App.version}, WindowsHello {WindowsHello.version}" );
@@ -165,7 +166,7 @@ namespace WindowsHelloDemo
 
             foreach ( double[] dat in data )
             {
-                text += $" [ {string.Join( ", ", dat )} ] ";
+                text += $" [ {string.Join( "; ", dat )} ] ";
                 if ( textWrap )
                     text += "\n";
 
@@ -181,6 +182,11 @@ namespace WindowsHelloDemo
         /// <param name="text">input string</param>
         public void Display( string? text )
         {
+            if ( !Dispatcher.CheckAccess( ) )
+            {   // called from a worker thread
+                Dispatcher.BeginInvoke( ( ) => Display( text ) );
+                return;
+            }   // end: called from a worker thread
             if ( !string.IsNullOrEmpty( text ) )
                 textBlock.Text += text + "\n";
             textScroll.ScrollToBottom();
