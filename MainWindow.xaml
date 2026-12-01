@@ -12,6 +12,17 @@
             <MenuItem Header="_File">
                 <MenuItem Header="_Quit" Click="MenuQuit_Click"/>
             </MenuItem>
+            <MenuItem x:Name="menuAnmeldung" Header="Hello-_Anmeldung">
+                <MenuItem x:Name="menuV1" Header="Variante _1: Bestätigung" Click="MenuV1_Click"/>
+                <MenuItem x:Name="menuV2Anlegen" Header="Variante _2: Schlüssel anlegen" Click="MenuV2Anlegen_Click"/>
+                <MenuItem x:Name="menuV2" Header="Variante 2: mit _Schlüssel anmelden" Click="MenuV2_Click"/>
+                <MenuItem x:Name="menuV2Loeschen" Header="Variante 2: Schlüssel _löschen" Click="MenuV2Loeschen_Click"/>
+                <MenuItem x:Name="menuV3" Header="Variante _3: Sitzung, 60 s" Click="MenuV3_Click"/>
+                <Separator/>
+                <MenuItem x:Name="menuInhalt" Header="_Inhalt für Angemeldete" Click="MenuInhalt_Click"/>
+                <MenuItem x:Name="menuStatus" Header="S_tatus" Click="MenuStatus_Click"/>
+                <MenuItem x:Name="menuAbmelden" Header="A_bmelden" Click="MenuAbmelden_Click"/>
+            </MenuItem>
             <MenuItem x:Name="menuHello" Header="_Windows Hello">
                 <MenuItem x:Name="menuVerfuegbar" Header="_Verfügbarkeit prüfen" Click="MenuVerfuegbar_Click"/>
                 <MenuItem x:Name="menuFragen" Header="_Finger fragen (60 s)" Click="MenuFragen_Click"/>
@@ -19,6 +30,12 @@
                 <MenuItem x:Name="menuGeschuetzt" Header="_Geschützten Text zeigen" Click="MenuGeschuetzt_Click"/>
             </MenuItem>
         </Menu>
+        <Border x:Name="statusRahmen" DockPanel.Dock="Bottom" Background="#FFEEEEEE" Padding="10,4">
+            <TextBlock x:Name="textStatus" FontSize="16" Text="nicht angemeldet"/>
+        </Border>
+        <Border x:Name="inhaltRahmen" DockPanel.Dock="Top" Margin="10,10,10,0" Padding="10" Background="#FFE3F1E3" Visibility="Collapsed">
+            <TextBlock x:Name="textInhalt" FontSize="16" Text="Inhalt für Angemeldete: sichtbar, solange die Anmeldung gilt."/>
+        </Border>
         <ScrollViewer x:Name="textScroll" VerticalScrollBarVisibility="Visible" HorizontalScrollBarVisibility="Auto" DockPanel.Dock="Top" Margin="10">
             <TextBlock x:Name="textBlock" TextWrapping="Wrap" HorizontalAlignment="Left" Margin="10"/>
 
