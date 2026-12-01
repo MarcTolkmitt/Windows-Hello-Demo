@@ -263,13 +263,13 @@ namespace WindowsHelloDemo
         /// <summary>
         /// eine Stelle fuer alle Fehler; sperrt die Punkte, solange eine Aktion laeuft
         /// </summary>
-        private async Task Ausfuehren( Func<Task> aktion )
+        private async Task Ausfuehren( Func<Task> helloCall)
         {
             menuHello.IsEnabled = false;
             menuAnmeldung.IsEnabled = false;
             try
             {
-                await aktion( );
+                await helloCall( );
             }
             catch ( Exception fehler )
             {   // anzeigen, Programm laeuft weiter

@@ -19,6 +19,56 @@ Variant 2 creates a key in your Windows account and the file `%LOCALAPPDATA%\Win
 
 **Limit:** the sign-in is valid inside this program only. Whoever may change the files of the program, or replace the public key, can get around it.
 
+```c#
+        readonly WindowsHello hello = new WindowsHello( );
+        readonly CancellationTokenSource schliessen = new CancellationTokenSource( );
+        readonly HelloAnmeldung anmeldung;
+
+		anmeldung = new HelloAnmeldung( 
+            hello, 
+            System.IO.Path.Combine(
+                Environment.GetFolderPath( 
+                    Environment.SpecialFolder.LocalApplicationData ), 
+            		"Windows-Hello-Demo", "schluessel.pub" ) );
+
+```
+
+The source class for the used Windows-Hello. You can see the adding of the key folder here.
+
+
+
+```c#
+            await Ausfuehren( async ( ) => Zeige( "Variante 1",
+                await anmeldung.Bestaetigen( new WindowInteropHelper( this ).Handle, schliessen.Token ) ) );
+```
+
+An example of a call worked as a lambda function. 
+
+```
+        private async Task Ausfuehren( Func<Task> helloCall )
+        {
+            menuHello.IsEnabled = false;
+            menuAnmeldung.IsEnabled = false;
+            try
+            {
+                await helloCall( );
+            }
+            catch ( Exception fehler )
+            {   // anzeigen, Programm laeuft weiter
+                Display( "Fehler: " + fehler.Message );
+            }   // ende: anzeigen, Programm laeuft weiter
+            finally
+            {
+                menuHello.IsEnabled = true;
+                menuAnmeldung.IsEnabled = true;
+                StandAnzeigen( );
+            }
+
+        }   // end: Ausfuehren
+```
+
+Here the given call the lambda function is done.
+
 ## 2. The menu 'Windows Hello'
 
 The single question without a sign-in: is Hello available, ask for the finger ( 60 s ), ask with a time limit of 10 s, show a protected text only after confirmation.
