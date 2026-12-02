@@ -176,5 +176,6 @@ State 01.12.2026 ( chapters 1 and 2 ) and 02.12.2026 ( chapter 3 ), one computer
 |signtool: valid, changed, not signed, kernel32.dll, missing file, no path|test program|exit codes 0, 1, 1, 0, 1; without a path not started|
 |time stamp compared with `signtool verify /v`|by hand, two files|same time in November, one hour apart in August|
 |the menu item exists, version line|UI automation|as expected|
+|choosing a file in the real dialog: a catalog file of Windows, a signed program of another company, an unsigned program|by hand, text read from the window|catalog valid, embedded valid, not signed; signtool agreed each time ( exit codes 0, 0, 1 )|
 
-Not tested: closing the program while Hello asks, a refused finger up to the end, the PIN instead of the finger, a computer without Hello. Chapter 3: choosing a file in the real dialog, revoked or expired certificates, a computer without the Windows SDK, whether signtool asks the internet.
+Not tested: closing the program while Hello asks, a refused finger up to the end, the PIN instead of the finger, a computer without Hello. Chapter 3: cancelling the file dialog, revoked or expired certificates, a computer without the Windows SDK, whether signtool asks the internet.
