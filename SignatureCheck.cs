@@ -57,7 +57,8 @@ namespace WindowsHelloDemo
     /// <summary>
     /// Checks the Authenticode signature of a file with WinVerifyTrust, the function signtool uses as well.
     /// Embedded signature first, then the catalogs of Windows. Only reads, no user interface, no message boxes.
-    /// Revocation is not checked and nothing is fetched from the internet ( WTD_CACHE_ONLY_URL_RETRIEVAL ).
+    /// Revocation is not checked; Windows is told to use only stored data instead of the internet
+    /// ( WTD_CACHE_ONLY_URL_RETRIEVAL, not measured ).
     /// signtool runs only from the folder of the Windows SDK and only after its own signature was found valid.
     /// created on: 02.12.26
     /// last edit: 02.12.26
