@@ -29,6 +29,9 @@
                 <MenuItem x:Name="menuShort" Header="Ask for the finger, time _limit 10 s" Click="MenuShort_Click"/>
                 <MenuItem x:Name="menuProtected" Header="Show _protected text" Click="MenuProtected_Click"/>
             </MenuItem>
+            <MenuItem x:Name="menuSdk" Header="Windows S_DK">
+                <MenuItem x:Name="menuSignature" Header="3: check _signature ..." Click="MenuSignature_Click"/>
+            </MenuItem>
         </Menu>
         <Border x:Name="statusBorder" DockPanel.Dock="Bottom" Background="#FFEEEEEE" Padding="10,4">
             <TextBlock x:Name="textStatus" FontSize="16" Text="not signed in"/>

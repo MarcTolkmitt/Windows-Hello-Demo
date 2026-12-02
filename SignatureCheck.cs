@@ -1,0 +1,568 @@
+/* ====================================================================
+   Copyright 2026 Marc Tolkmitt
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+==================================================================== */
+
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography.X509Certificates;
+using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
+
+namespace WindowsHelloDemo
+{
+    /// <summary>
+    /// What a signature check found.
+    /// </summary>
+    public enum SignatureState
+    {
+        Valid,
+        NotSigned,
+        Tampered,
+        NotTrusted,
+        Expired,
+        Revoked,
+        Unreadable,
+        Error
+    }   // end: SignatureState
+
+    /// <summary>
+    /// Result of a signature check: only State == Valid counts as signed, Text explains every case.
+    /// Catalog: the file carries no signature itself, a signed catalog of Windows lists its hash.
+    /// </summary>
+    public sealed record SignatureResult( SignatureState State, string Text, bool Catalog,
+        string? Signer, string? Issuer, int ChainLength, DateTime? TimeStamp, int Code )
+    {
+        /// <summary>true only for a valid signature</summary>
+        public bool Valid => State == SignatureState.Valid;
+    }   // end: SignatureResult
+
+    /// <summary>
+    /// Answer of signtool.exe from the Windows SDK.
+    /// </summary>
+    public sealed record SignToolAnswer( bool Started, int ExitCode, string Text );
+
+    /// <summary>
+    /// Checks the Authenticode signature of a file with WinVerifyTrust, the function signtool uses as well.
+    /// Embedded signature first, then the catalogs of Windows. Only reads, no user interface, no message boxes.
+    /// Revocation is not checked and nothing is fetched from the internet ( WTD_CACHE_ONLY_URL_RETRIEVAL ).
+    /// signtool runs only from the folder of the Windows SDK and only after its own signature was found valid.
+    /// created on: 02.12.26
+    /// last edit: 02.12.26
+    /// </summary>
+    public static class SignatureCheck
+    {
+        /// <summary>version of the class</summary>
+        public static readonly string version = "0.1";
+
+        // results of WinVerifyTrust
+        const int TRUST_E_NOSIGNATURE = unchecked( ( int ) 0x800B0100 );
+        const int TRUST_E_SUBJECT_FORM_UNKNOWN = unchecked( ( int ) 0x800B0003 );
+        const int TRUST_E_PROVIDER_UNKNOWN = unchecked( ( int ) 0x800B0001 );
+        const int TRUST_E_SUBJECT_NOT_TRUSTED = unchecked( ( int ) 0x800B0004 );
+        const int TRUST_E_BAD_DIGEST = unchecked( ( int ) 0x80096010 );
+        const int TRUST_E_EXPLICIT_DISTRUST = unchecked( ( int ) 0x800B0111 );
+        const int CERT_E_EXPIRED = unchecked( ( int ) 0x800B0101 );
+        const int CERT_E_UNTRUSTEDROOT = unchecked( ( int ) 0x800B0109 );
+        const int CERT_E_CHAINING = unchecked( ( int ) 0x800B010A );
+        const int CERT_E_REVOKED = unchecked( ( int ) 0x800B010C );
+        const int CERT_E_WRONG_USAGE = unchecked( ( int ) 0x800B0110 );
+        const int CRYPT_E_SECURITY_SETTINGS = unchecked( ( int ) 0x80092026 );
+
+        const uint WTD_UI_NONE = 2;
+        const uint WTD_REVOKE_NONE = 0;
+        const uint WTD_CHOICE_FILE = 1;
+        const uint WTD_CHOICE_CATALOG = 2;
+        const uint WTD_STATEACTION_VERIFY = 1;
+        const uint WTD_STATEACTION_CLOSE = 2;
+        const uint WTD_REVOCATION_CHECK_NONE = 0x10;
+        const uint WTD_CACHE_ONLY_URL_RETRIEVAL = 0x1000;
+
+        // WINTRUST_ACTION_GENERIC_VERIFY_V2
+        static readonly Guid verifyV2 = new Guid( "00AAC56B-CD44-11d0-8CC2-00C04FC295EE" );
+
+        /// <summary>
+        /// Checks the signature of a file. Never throws: every problem comes back as a result with a text.
+        /// </summary>
+        /// <param name="path">file to check</param>
+        public static SignatureResult Check( string path )
+        {
+            if ( string.IsNullOrWhiteSpace( path ) )
+                return ( Simple( SignatureState.Unreadable, "no file given" ) );
+            string file;
+            try
+            {
+                file = Path.GetFullPath( path );
+                if ( !File.Exists( file ) )
+                    return ( Simple( SignatureState.Unreadable, "file not found" ) );
+                using FileStream test = new FileStream( file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete );
+                if ( test.Length == 0 )
+                    return ( Simple( SignatureState.Unreadable, "the file is empty" ) );
+            }
+            catch ( Exception error )
+            {   // locked, no access, invalid name
+                return ( Simple( SignatureState.Unreadable, "the file cannot be read: " + error.Message ) );
+            }   // end: locked, no access, invalid name
+
+            try
+            {
+                int code = VerifyFile( file, out SignerData signer );
+                if ( code != TRUST_E_NOSIGNATURE && code != TRUST_E_SUBJECT_FORM_UNKNOWN && code != TRUST_E_PROVIDER_UNKNOWN )
+                    return ( Result( code, false, signer ) );
+
+                // no signature of its own: maybe a catalog of Windows lists the file
+                int? catalogCode = VerifyCatalog( file, out SignerData catalogSigner );
+                if ( catalogCode != null )
+                    return ( Result( catalogCode.Value, true, catalogSigner ) );
+                return ( new SignatureResult( SignatureState.NotSigned, code == TRUST_E_NOSIGNATURE
+                    ? "not signed: no signature in the file and no catalog of Windows lists it"
+                    : "not signed: this kind of file cannot carry a signature and no catalog of Windows lists it",
+                    false, null, null, 0, null, code ) );
+            }
+            catch ( Exception error )
+            {   // never report a signature that was not checked
+                return ( Simple( SignatureState.Error, "check failed: " + error.Message ) );
+            }   // end: never report a signature that was not checked
+
+        }   // end: SignatureResult Check
+
+        /// <summary>
+        /// The result in one line of words, for the display.
+        /// </summary>
+        public static string Describe( string path, SignatureResult result )
+        {
+            string text = $"Signature of '{Path.GetFileName( path )}': {result.Text}";
+            if ( result.State != SignatureState.Unreadable && result.State != SignatureState.NotSigned )
+                text += result.Catalog ? ", found in a catalog of Windows" : ", embedded in the file";
+            if ( result.Signer != null )
+                text += $". Signer: {result.Signer}, issued by {result.Issuer}, chain of {result.ChainLength} certificates";
+            if ( result.Signer != null )
+                text += result.TimeStamp != null ? $". Time stamp: {result.TimeStamp.Value.ToLocalTime( ):dd.MM.yyyy HH:mm:ss}" : ". No time stamp";
+            return ( text + "." );
+
+        }   // end: string Describe
+
+        /// <summary>
+        /// Path of signtool.exe in the Windows SDK ( newest version ), null if the SDK is missing.
+        /// </summary>
+        public static string? SignToolPath( )
+        {
+            using RegistryKey baseKey = RegistryKey.OpenBaseKey( RegistryHive.LocalMachine, RegistryView.Registry32 );
+            using RegistryKey? roots = baseKey.OpenSubKey( @"SOFTWARE\Microsoft\Windows Kits\Installed Roots" );
+            if ( roots?.GetValue( "KitsRoot10" ) is not string kitsRoot )
+                return ( null );
+            string bin = Path.Combine( kitsRoot, "bin" );
+            if ( !Directory.Exists( bin ) )
+                return ( null );
+            string platform = RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "arm64" : "x64";
+            return ( Directory.GetDirectories( bin, "10.*" )
+                .Where( folder => Version.TryParse( Path.GetFileName( folder ), out _ ) )
+                .OrderByDescending( folder => Version.Parse( Path.GetFileName( folder ) ) )
+                .Select( folder => Path.Combine( folder, platform, "signtool.exe" ) )
+                .FirstOrDefault( File.Exists ) );
+
+        }   // end: string SignToolPath
+
+        /// <summary>
+        /// Lets signtool check the same file ( "verify /pa /a" ), for comparison. Fixed arguments, the file
+        /// goes in as one argument. Time limit 30 s, no window.
+        /// </summary>
+        public static SignToolAnswer RunSignTool( string path )
+        {
+            string? tool = SignToolPath( );
+            if ( tool == null )
+                return ( new SignToolAnswer( false, -1, "not found: the Windows SDK is not installed" ) );
+            SignatureResult own = Check( tool );
+            if ( !own.Valid )
+                return ( new SignToolAnswer( false, -1, "not started, its own signature is not valid: " + own.Text ) );
+
+            ProcessStartInfo start = new ProcessStartInfo( tool )
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            foreach ( string argument in new[ ] { "verify", "/pa", "/a", Path.GetFullPath( path ) } )
+                start.ArgumentList.Add( argument );
+            try
+            {
+                using Process process = Process.Start( start )
+                    ?? throw new InvalidOperationException( "the process did not start" );
+                Task<string> output = process.StandardOutput.ReadToEndAsync( );
+                Task<string> errors = process.StandardError.ReadToEndAsync( );
+                if ( !process.WaitForExit( 30000 ) )
+                {   // hangs: stop it
+                    process.Kill( true );
+                    return ( new SignToolAnswer( true, -1, "time limit of 30 s reached, stopped" ) );
+                }   // end: hangs: stop it
+                Task.WaitAll( output, errors );
+                string[ ] lines = ( output.Result + "\n" + errors.Result )
+                    .Split( '\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries );
+                string line = lines.FirstOrDefault( l => l.StartsWith( "SignTool Error", StringComparison.OrdinalIgnoreCase ) )
+                    ?? lines.FirstOrDefault( l => l.StartsWith( "Successfully verified", StringComparison.OrdinalIgnoreCase ) )
+                    ?? lines.LastOrDefault( )
+                    ?? "no output";
+                return ( new SignToolAnswer( true, process.ExitCode, $"exit code {process.ExitCode}, {line}" ) );
+            }
+            catch ( Exception error )
+            {   // the demo goes on
+                return ( new SignToolAnswer( false, -1, "could not run: " + error.Message ) );
+            }   // end: the demo goes on
+
+        }   // end: SignToolAnswer RunSignTool
+
+        // ---------------------------------------------     WinVerifyTrust
+
+        /// <summary>
+        /// signer as read from the state of WinVerifyTrust
+        /// </summary>
+        readonly record struct SignerData( string? Signer, string? Issuer, int ChainLength, DateTime? TimeStamp );
+
+        /// <summary>
+        /// checks the signature embedded in the file
+        /// </summary>
+        static int VerifyFile( string file, out SignerData signer )
+        {
+            IntPtr pathText = Marshal.StringToHGlobalUni( file );
+            WINTRUST_FILE_INFO fileInfo = new WINTRUST_FILE_INFO
+            {
+                cbStruct = ( uint ) Marshal.SizeOf<WINTRUST_FILE_INFO>( ),
+                pcwszFilePath = pathText
+            };
+            IntPtr info = Marshal.AllocHGlobal( Marshal.SizeOf<WINTRUST_FILE_INFO>( ) );
+            try
+            {
+                Marshal.StructureToPtr( fileInfo, info, false );
+                return ( Verify( WTD_CHOICE_FILE, info, out signer ) );
+            }
+            finally
+            {
+                Marshal.FreeHGlobal( info );
+                Marshal.FreeHGlobal( pathText );
+            }
+
+        }   // end: int VerifyFile
+
+        /// <summary>
+        /// looks for the hash of the file in the catalogs of Windows ( SHA256, then SHA1 ) and checks that catalog
+        /// </summary>
+        /// <returns>result of WinVerifyTrust, null if no catalog lists the file</returns>
+        static int? VerifyCatalog( string file, out SignerData signer )
+        {
+            signer = default;
+            foreach ( string algorithm in new[ ] { "SHA256", "SHA1" } )
+            {   // newer catalogs use SHA256
+                if ( !CryptCATAdminAcquireContext2( out IntPtr admin, IntPtr.Zero, algorithm, IntPtr.Zero, 0 ) )
+                    continue;
+                IntPtr catalog = IntPtr.Zero;
+                try
+                {
+                    byte[ ]? hash = FileHash( admin, file );
+                    if ( hash == null )
+                        continue;
+                    catalog = CryptCATAdminEnumCatalogFromHash( admin, hash, ( uint ) hash.Length, 0, IntPtr.Zero );
+                    if ( catalog == IntPtr.Zero )
+                        continue;
+                    CATALOG_INFO catalogInfo = new CATALOG_INFO { cbStruct = ( uint ) Marshal.SizeOf<CATALOG_INFO>( ) };
+                    if ( !CryptCATCatalogInfoFromContext( catalog, ref catalogInfo, 0 ) )
+                        continue;
+                    return ( VerifyCatalogMember( admin, catalogInfo.wszCatalogFile, file, hash, out signer ) );
+                }
+                finally
+                {
+                    if ( catalog != IntPtr.Zero )
+                        CryptCATAdminReleaseCatalogContext( admin, catalog, 0 );
+                    CryptCATAdminReleaseContext( admin, 0 );
+                }
+            }   // end: newer catalogs use SHA256
+            return ( null );
+
+        }   // end: int? VerifyCatalog
+
+        /// <summary>
+        /// hash of the file as the catalogs store it, null if it cannot be calculated
+        /// </summary>
+        static byte[ ]? FileHash( IntPtr admin, string file )
+        {
+            using SafeFileHandle handle = File.OpenHandle( file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete );
+            uint size = 0;
+            CryptCATAdminCalcHashFromFileHandle2( admin, handle, ref size, null, 0 );
+            if ( size == 0 )
+                return ( null );
+            byte[ ] hash = new byte[ size ];
+            return ( CryptCATAdminCalcHashFromFileHandle2( admin, handle, ref size, hash, 0 ) ? hash : null );
+
+        }   // end: byte[] FileHash
+
+        /// <summary>
+        /// checks the file as a member of the given catalog
+        /// </summary>
+        static int VerifyCatalogMember( IntPtr admin, string catalogFile, string file, byte[ ] hash, out SignerData signer )
+        {
+            IntPtr catalogText = Marshal.StringToHGlobalUni( catalogFile );
+            IntPtr tagText = Marshal.StringToHGlobalUni( Convert.ToHexString( hash ) );
+            IntPtr fileText = Marshal.StringToHGlobalUni( file );
+            IntPtr hashCopy = Marshal.AllocHGlobal( hash.Length );
+            IntPtr info = Marshal.AllocHGlobal( Marshal.SizeOf<WINTRUST_CATALOG_INFO>( ) );
+            try
+            {
+                Marshal.Copy( hash, 0, hashCopy, hash.Length );
+                WINTRUST_CATALOG_INFO catalogInfo = new WINTRUST_CATALOG_INFO
+                {
+                    cbStruct = ( uint ) Marshal.SizeOf<WINTRUST_CATALOG_INFO>( ),
+                    pcwszCatalogFilePath = catalogText,
+                    pcwszMemberTag = tagText,
+                    pcwszMemberFilePath = fileText,
+                    pbCalculatedFileHash = hashCopy,
+                    cbCalculatedFileHash = ( uint ) hash.Length,
+                    hCatAdmin = admin
+                };
+                Marshal.StructureToPtr( catalogInfo, info, false );
+                return ( Verify( WTD_CHOICE_CATALOG, info, out signer ) );
+            }
+            finally
+            {
+                Marshal.FreeHGlobal( info );
+                Marshal.FreeHGlobal( hashCopy );
+                Marshal.FreeHGlobal( fileText );
+                Marshal.FreeHGlobal( tagText );
+                Marshal.FreeHGlobal( catalogText );
+            }
+
+        }   // end: int VerifyCatalogMember
+
+        /// <summary>
+        /// one call of WinVerifyTrust: verify, read the signer, close the state
+        /// </summary>
+        static int Verify( uint choice, IntPtr info, out SignerData signer )
+        {
+            WINTRUST_DATA data = new WINTRUST_DATA
+            {
+                cbStruct = ( uint ) Marshal.SizeOf<WINTRUST_DATA>( ),
+                dwUIChoice = WTD_UI_NONE,
+                fdwRevocationChecks = WTD_REVOKE_NONE,
+                dwUnionChoice = choice,
+                pInfo = info,
+                dwStateAction = WTD_STATEACTION_VERIFY,
+                dwProvFlags = WTD_REVOCATION_CHECK_NONE | WTD_CACHE_ONLY_URL_RETRIEVAL
+            };
+            Guid action = verifyV2;
+            int code = WinVerifyTrust( IntPtr.Zero, ref action, ref data );
+            try
+            {
+                signer = ReadSigner( data.hWVTStateData );
+            }
+            finally
+            {
+                data.dwStateAction = WTD_STATEACTION_CLOSE;
+                WinVerifyTrust( IntPtr.Zero, ref action, ref data );
+            }
+            return ( code );
+
+        }   // end: int Verify
+
+        /// <summary>
+        /// first signer, its certificate and its time stamp ( counter signer ), as far as available
+        /// </summary>
+        static SignerData ReadSigner( IntPtr state )
+        {
+            if ( state == IntPtr.Zero )
+                return ( default );
+            IntPtr provider = WTHelperProvDataFromStateData( state );
+            if ( provider == IntPtr.Zero )
+                return ( default );
+            IntPtr signerPointer = WTHelperGetProvSignerFromChain( provider, 0, false, 0 );
+            if ( signerPointer == IntPtr.Zero )
+                return ( default );
+            CRYPT_PROVIDER_SGNR signer = Marshal.PtrToStructure<CRYPT_PROVIDER_SGNR>( signerPointer );
+            string? name = null;
+            string? issuer = null;
+            IntPtr certPointer = WTHelperGetProvCertFromChain( signerPointer, 0 );
+            if ( certPointer != IntPtr.Zero )
+            {   // certificate of the signer
+                CRYPT_PROVIDER_CERT cert = Marshal.PtrToStructure<CRYPT_PROVIDER_CERT>( certPointer );
+                if ( cert.pCert != IntPtr.Zero )
+                {
+                    using X509Certificate2 certificate = new X509Certificate2( cert.pCert );
+                    name = certificate.GetNameInfo( X509NameType.SimpleName, false );
+                    issuer = certificate.GetNameInfo( X509NameType.SimpleName, true );
+                }
+            }   // end: certificate of the signer
+            DateTime? timeStamp = null;
+            if ( signer.csCounterSigners > 0 && signer.pasCounterSigners != IntPtr.Zero )
+            {   // the time stamp is a counter signature
+                CRYPT_PROVIDER_SGNR counter = Marshal.PtrToStructure<CRYPT_PROVIDER_SGNR>( signer.pasCounterSigners );
+                long ticks = ( ( long ) counter.sftVerifyAsOf.dwHighDateTime << 32 ) | counter.sftVerifyAsOf.dwLowDateTime;
+                if ( ticks > 0 )
+                    timeStamp = DateTime.FromFileTimeUtc( ticks );
+            }   // end: the time stamp is a counter signature
+            return ( new SignerData( name, issuer, ( int ) signer.csCertChain, timeStamp ) );
+
+        }   // end: SignerData ReadSigner
+
+        /// <summary>
+        /// result code of WinVerifyTrust in words
+        /// </summary>
+        static SignatureResult Result( int code, bool catalog, SignerData signer )
+        {
+            ( SignatureState state, string text ) = code switch
+            {   // result in words
+                0 => ( SignatureState.Valid, "valid" ),
+                TRUST_E_BAD_DIGEST => ( SignatureState.Tampered, "NOT valid, the file was changed after signing ( the hash does not match )" ),
+                CERT_E_UNTRUSTEDROOT => ( SignatureState.NotTrusted, "NOT valid, the chain ends in a root that Windows does not trust" ),
+                CERT_E_CHAINING => ( SignatureState.NotTrusted, "NOT valid, the chain of certificates is incomplete" ),
+                TRUST_E_EXPLICIT_DISTRUST => ( SignatureState.NotTrusted, "NOT valid, the certificate is explicitly distrusted" ),
+                TRUST_E_SUBJECT_NOT_TRUSTED => ( SignatureState.NotTrusted, "NOT valid, the signer is not trusted" ),
+                CERT_E_WRONG_USAGE => ( SignatureState.NotTrusted, "NOT valid, the certificate is not meant for signing code" ),
+                CERT_E_EXPIRED => ( SignatureState.Expired, "NOT valid, the certificate has expired and there is no valid time stamp" ),
+                CERT_E_REVOKED => ( SignatureState.Revoked, "NOT valid, the certificate was revoked" ),
+                CRYPT_E_SECURITY_SETTINGS => ( SignatureState.Error, "NOT checked, blocked by the security settings of this computer" ),
+                _ => ( SignatureState.Error, $"NOT valid, error 0x{code:X8}" )
+            };   // end: result in words
+            return ( new SignatureResult( state, text, catalog, signer.Signer, signer.Issuer, signer.ChainLength, signer.TimeStamp, code ) );
+
+        }   // end: SignatureResult Result
+
+        static SignatureResult Simple( SignatureState state, string text )
+        {
+            return ( new SignatureResult( state, text, false, null, null, 0, null, 0 ) );
+
+        }   // end: SignatureResult Simple
+
+        // ---------------------------------------------     native declarations ( wintrust.dll )
+
+        [StructLayout( LayoutKind.Sequential )]
+        struct WINTRUST_FILE_INFO
+        {
+            public uint cbStruct;
+            public IntPtr pcwszFilePath;
+            public IntPtr hFile;
+            public IntPtr pgKnownSubject;
+        }   // end: WINTRUST_FILE_INFO
+
+        [StructLayout( LayoutKind.Sequential )]
+        struct WINTRUST_CATALOG_INFO
+        {
+            public uint cbStruct;
+            public uint dwCatalogVersion;
+            public IntPtr pcwszCatalogFilePath;
+            public IntPtr pcwszMemberTag;
+            public IntPtr pcwszMemberFilePath;
+            public IntPtr hMemberFile;
+            public IntPtr pbCalculatedFileHash;
+            public uint cbCalculatedFileHash;
+            public IntPtr pcCatalogContext;
+            public IntPtr hCatAdmin;
+        }   // end: WINTRUST_CATALOG_INFO
+
+        [StructLayout( LayoutKind.Sequential )]
+        struct WINTRUST_DATA
+        {
+            public uint cbStruct;
+            public IntPtr pPolicyCallbackData;
+            public IntPtr pSIPClientData;
+            public uint dwUIChoice;
+            public uint fdwRevocationChecks;
+            public uint dwUnionChoice;
+            public IntPtr pInfo;
+            public uint dwStateAction;
+            public IntPtr hWVTStateData;
+            public IntPtr pwszURLReference;
+            public uint dwProvFlags;
+            public uint dwUIContext;
+            public IntPtr pSignatureSettings;
+        }   // end: WINTRUST_DATA
+
+        // FILETIME has the alignment of a DWORD, a long would move the following fields
+        [StructLayout( LayoutKind.Sequential )]
+        struct FILETIME
+        {
+            public uint dwLowDateTime;
+            public uint dwHighDateTime;
+        }   // end: FILETIME
+
+        [StructLayout( LayoutKind.Sequential )]
+        struct CRYPT_PROVIDER_SGNR
+        {
+            public uint cbStruct;
+            public FILETIME sftVerifyAsOf;
+            public uint csCertChain;
+            public IntPtr pasCertChain;
+            public uint dwSignerType;
+            public IntPtr psSigner;
+            public uint dwError;
+            public uint csCounterSigners;
+            public IntPtr pasCounterSigners;
+            public IntPtr pChainContext;
+        }   // end: CRYPT_PROVIDER_SGNR
+
+        // only the first fields are read
+        [StructLayout( LayoutKind.Sequential )]
+        struct CRYPT_PROVIDER_CERT
+        {
+            public uint cbStruct;
+            public IntPtr pCert;
+        }   // end: CRYPT_PROVIDER_CERT
+
+        [StructLayout( LayoutKind.Sequential, CharSet = CharSet.Unicode )]
+        struct CATALOG_INFO
+        {
+            public uint cbStruct;
+            [MarshalAs( UnmanagedType.ByValTStr, SizeConst = 260 )]
+            public string wszCatalogFile;
+        }   // end: CATALOG_INFO
+
+        [DllImport( "wintrust.dll" )]
+        static extern int WinVerifyTrust( IntPtr hwnd, ref Guid action, ref WINTRUST_DATA data );
+
+        [DllImport( "wintrust.dll" )]
+        static extern IntPtr WTHelperProvDataFromStateData( IntPtr stateData );
+
+        [DllImport( "wintrust.dll" )]
+        static extern IntPtr WTHelperGetProvSignerFromChain( IntPtr provData, uint signerIndex,
+            [MarshalAs( UnmanagedType.Bool )] bool counterSigner, uint counterSignerIndex );
+
+        [DllImport( "wintrust.dll" )]
+        static extern IntPtr WTHelperGetProvCertFromChain( IntPtr signer, uint certIndex );
+
+        [DllImport( "wintrust.dll", CharSet = CharSet.Unicode, SetLastError = true )]
+        [return: MarshalAs( UnmanagedType.Bool )]
+        static extern bool CryptCATAdminAcquireContext2( out IntPtr catAdmin, IntPtr subsystem,
+            string hashAlgorithm, IntPtr strongHashPolicy, uint flags );
+
+        [DllImport( "wintrust.dll", SetLastError = true )]
+        [return: MarshalAs( UnmanagedType.Bool )]
+        static extern bool CryptCATAdminCalcHashFromFileHandle2( IntPtr catAdmin, SafeFileHandle file,
+            ref uint hashSize, byte[ ]? hash, uint flags );
+
+        [DllImport( "wintrust.dll", SetLastError = true )]
+        static extern IntPtr CryptCATAdminEnumCatalogFromHash( IntPtr catAdmin, byte[ ] hash, uint hashSize,
+            uint flags, IntPtr previousCatalog );
+
+        [DllImport( "wintrust.dll", SetLastError = true )]
+        [return: MarshalAs( UnmanagedType.Bool )]
+        static extern bool CryptCATCatalogInfoFromContext( IntPtr catalog, ref CATALOG_INFO info, uint flags );
+
+        [DllImport( "wintrust.dll" )]
+        [return: MarshalAs( UnmanagedType.Bool )]
+        static extern bool CryptCATAdminReleaseCatalogContext( IntPtr catAdmin, IntPtr catalog, uint flags );
+
+        [DllImport( "wintrust.dll" )]
+        [return: MarshalAs( UnmanagedType.Bool )]
+        static extern bool CryptCATAdminReleaseContext( IntPtr catAdmin, uint flags );
+
+    }   // end: SignatureCheck
+}   // end: namespace WindowsHelloDemo

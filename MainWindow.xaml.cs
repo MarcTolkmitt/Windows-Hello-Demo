@@ -27,9 +27,9 @@ namespace WindowsHelloDemo
     {
         /// <summary>
         /// created on: 01.12.26
-        /// last edit: 01.12.26
+        /// last edit: 02.12.26
         /// </summary>
-        Version version = new Version( "0.1.9" );
+        Version version = new Version( "0.2.0" );
 
         readonly WindowsHello hello = new WindowsHello( );
         readonly CancellationTokenSource closing = new CancellationTokenSource( );
@@ -53,7 +53,7 @@ namespace WindowsHelloDemo
             timer.Start( );
 
             Display( "Init ... ok" );
-            Display( $"Windows-Hello-Demo {version}, App {App.version}, WindowsHello {WindowsHello.version}, HelloSignIn {HelloSignIn.version}" );
+            Display( $"Windows-Hello-Demo {version}, App {App.version}, WindowsHello {WindowsHello.version}, HelloSignIn {HelloSignIn.version}, SignatureCheck {SignatureCheck.version}" );
 
         }   // end: public MainWindow
 
@@ -264,6 +264,31 @@ namespace WindowsHelloDemo
 
         }   // end: Ask
 
+        // ---------------------------------------------     Windows SDK
+
+        /// <summary>
+        /// handler function -> chapter 3: checks the signature of a chosen file, signtool checks it as well
+        /// </summary>
+        private async void MenuSignature_Click( object sender, RoutedEventArgs e )
+        {
+            Microsoft.Win32.OpenFileDialog dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Check signature: choose a file",
+                Filter = "Programs and libraries|*.exe;*.dll;*.sys;*.msi;*.cat|All files|*.*"
+            };
+            if ( dialog.ShowDialog( this ) != true )
+                return;
+            string file = dialog.FileName;
+            await Execute( async ( ) =>
+            {
+                SignatureResult result = await Task.Run( ( ) => SignatureCheck.Check( file ) );
+                Display( SignatureCheck.Describe( file, result ) );
+                SignToolAnswer tool = await Task.Run( ( ) => SignatureCheck.RunSignTool( file ) );
+                Display( "signtool: " + tool.Text );
+            } );
+
+        }   // end: MenuSignature_Click
+
         /// <summary>
         /// one place for all errors; disables the menus while an action is running
         /// </summary>
@@ -271,6 +296,7 @@ namespace WindowsHelloDemo
         {
             menuHello.IsEnabled = false;
             menuSignIn.IsEnabled = false;
+            menuSdk.IsEnabled = false;
             try
             {
                 await helloCall( );
@@ -283,6 +309,7 @@ namespace WindowsHelloDemo
             {
                 menuHello.IsEnabled = true;
                 menuSignIn.IsEnabled = true;
+                menuSdk.IsEnabled = true;
                 ShowState( );
             }
 

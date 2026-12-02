@@ -75,11 +75,76 @@ Here the given call the lambda function is done.
 
 The single question without a sign-in: is Hello available, ask for the finger ( 60 s ), ask with a time limit of 10 s, show a protected text only after confirmation.
 
-## 3. Classes and requirements
+## 3. Signatures ( Signieren )
+
+The menu 'Windows SDK', item '3: check signature ...', checks the Authenticode signature of a file you choose. A signature proves two things: the file is unchanged since it was signed ( the hash matches ), and who signed it ( the chain of certificates up to a root that Windows trusts ). A time stamp keeps the signature valid after the certificate has expired.
+
+|The program shows|Meaning|
+|-|-|
+|valid, embedded in the file|the file carries its own signature|
+|valid, found in a catalog of Windows|the file carries no signature itself, a signed catalog of Windows lists its hash ( many files of Windows )|
+|NOT valid, the file was changed after signing|one changed byte is enough|
+|not signed|no signature and no catalog; also for kinds of files that cannot carry a signature, like text|
+|signer, issuer, chain, time stamp|read from the signature|
+
+Afterwards `signtool verify /pa /a` from the Windows SDK checks the same file, so both answers stand side by side. Only checking: nothing is signed, no administrator rights are needed.
+
+```c#
+            await Execute( async ( ) =>
+            {
+                SignatureResult result = await Task.Run( ( ) => SignatureCheck.Check( file ) );
+                Display( SignatureCheck.Describe( file, result ) );
+                SignToolAnswer tool = await Task.Run( ( ) => SignatureCheck.RunSignTool( file ) );
+                Display( "signtool: " + tool.Text );
+            } );
+```
+
+The call from the menu: first the own check, then signtool. Both run outside the user interface thread.
+
+```c#
+                int code = VerifyFile( file, out SignerData signer );
+                if ( code != TRUST_E_NOSIGNATURE && code != TRUST_E_SUBJECT_FORM_UNKNOWN && code != TRUST_E_PROVIDER_UNKNOWN )
+                    return ( Result( code, false, signer ) );
+
+                // no signature of its own: maybe a catalog of Windows lists the file
+                int? catalogCode = VerifyCatalog( file, out SignerData catalogSigner );
+                if ( catalogCode != null )
+                    return ( Result( catalogCode.Value, true, catalogSigner ) );
+```
+
+The embedded signature comes first. Only without one the catalogs of Windows are searched.
+
+```c#
+            WINTRUST_DATA data = new WINTRUST_DATA
+            {
+                cbStruct = ( uint ) Marshal.SizeOf<WINTRUST_DATA>( ),
+                dwUIChoice = WTD_UI_NONE,
+                fdwRevocationChecks = WTD_REVOKE_NONE,
+                dwUnionChoice = choice,
+                pInfo = info,
+                dwStateAction = WTD_STATEACTION_VERIFY,
+                dwProvFlags = WTD_REVOCATION_CHECK_NONE | WTD_CACHE_ONLY_URL_RETRIEVAL
+            };
+```
+
+WinVerifyTrust is the function of Windows that signtool uses as well. No dialog, no check for revoked certificates and nothing fetched from the internet.
+
+```c#
+            SignatureResult own = Check( tool );
+            if ( !own.Valid )
+                return ( new SignToolAnswer( false, -1, "not started, its own signature is not valid: " + own.Text ) );
+```
+
+signtool is taken only from the folder of the Windows SDK ( `KitsRoot10` in the registry ) and starts only when its own signature is valid. The file goes in as one argument, never as part of a command line.
+
+**Limits:** revoked certificates are not recognised. Times are shown in local time; signtool shows the time stamp of a summer date one hour earlier ( it seems to use today's offset ). Without the Windows SDK only the own check runs.
+
+## Classes and requirements
 
 - 'WindowsHello' 0.1.2: asks Windows Hello, no user interface of its own, one question at a time.
 - 'HelloSignIn' 0.1.4: the three variants.
-- 'MainWindow' 0.1.9 and 'App' 0.1: the demo. All versions are shown at the start.
+- 'SignatureCheck' 0.1: checks signatures with WinVerifyTrust, runs signtool for comparison; no user interface of its own.
+- 'MainWindow' 0.2.0 and 'App' 0.1: the demo. All versions are shown at the start.
 - .NET 10, `net10.0-windows10.0.26100.0`. The Windows part comes from the package `Microsoft.Windows.SDK.NET.Ref`, which the .NET SDK fetches by itself.
 - License: Apache 2.0, file `LICENSE`.
 
@@ -87,7 +152,7 @@ The single question without a sign-in: is Hello available, ask for the finger ( 
 
 ### Tests and what they are good for
 
-State 01.12.2026, one computer ( Windows 11, fingerprint reader ). The tests are small programs kept outside of this repository; the DLL in the test folder was compared with the built one by its hash.
+State 01.12.2026 ( chapters 1 and 2 ) and 02.12.2026 ( chapter 3 ), one computer ( Windows 11, fingerprint reader ). The tests are small programs kept outside of this repository; the DLL in the test folder was compared with the built one by its hash.
 
 |What it checks and why|How|Result|
 |-|-|-|
@@ -103,4 +168,11 @@ State 01.12.2026, one computer ( Windows 11, fingerprint reader ). The tests are
 |locking Windows while signed in ( variant 3 )|by hand|signed out|
 |end of the session after the real 60 s ( variant 3 )|by hand, the time itself was not measured|signed out, content hidden|
 
-Not tested: closing the program while Hello asks, a refused finger up to the end, the PIN instead of the finger, a computer without Hello.
+|signatures: embedded ( dotnet.exe ), catalog ( notepad.exe, cmd.exe, where.exe, whoami.exe, hosts ), embedded and in a catalog ( kernel32.dll, ntdll.dll ), not signed ( the demo itself ), text file|test program, compared with `Get-AuthenticodeSignature` and `signtool verify /pa` without catalog search|all as expected; for kernel32.dll and ntdll.dll PowerShell names the catalog, signtool confirms the embedded signature|
+|an unchanged copy must stay valid, a copy with one changed byte must not|test program|valid / changed after signing|
+|empty, missing, locked file, no path|test program|clear message, no crash|
+|signtool: valid, changed, not signed, kernel32.dll|test program|exit codes 0, 1, 1, 0|
+|time stamp compared with `signtool verify /v`|by hand, two files|same time in November, one hour apart in August|
+|the menu item exists, version line|UI automation|as expected|
+
+Not tested: closing the program while Hello asks, a refused finger up to the end, the PIN instead of the finger, a computer without Hello. Chapter 3: choosing a file in the real dialog, revoked or expired certificates, a computer without the Windows SDK, whether signtool asks the internet.
