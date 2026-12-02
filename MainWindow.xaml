@@ -31,6 +31,7 @@
             </MenuItem>
             <MenuItem x:Name="menuSdk" Header="Windows S_DK">
                 <MenuItem x:Name="menuSignature" Header="3: check _signature ..." Click="MenuSignature_Click"/>
+                <MenuItem x:Name="menuDebugger" Header="4: _debugger, look into a dump of this program" Click="MenuDebugger_Click"/>
             </MenuItem>
         </Menu>
         <Border x:Name="statusBorder" DockPanel.Dock="Bottom" Background="#FFEEEEEE" Padding="10,4">

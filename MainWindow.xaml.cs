@@ -29,7 +29,7 @@ namespace WindowsHelloDemo
         /// created on: 01.12.26
         /// last edit: 02.12.26
         /// </summary>
-        Version version = new Version( "0.2.0" );
+        Version version = new Version( "0.2.1" );
 
         readonly WindowsHello hello = new WindowsHello( );
         readonly CancellationTokenSource closing = new CancellationTokenSource( );
@@ -53,7 +53,7 @@ namespace WindowsHelloDemo
             timer.Start( );
 
             Display( "Init ... ok" );
-            Display( $"Windows-Hello-Demo {version}, App {App.version}, WindowsHello {WindowsHello.version}, HelloSignIn {HelloSignIn.version}, SignatureCheck {SignatureCheck.version}" );
+            Display( $"Windows-Hello-Demo {version}, App {App.version}, WindowsHello {WindowsHello.version}, HelloSignIn {HelloSignIn.version}, SignatureCheck {SignatureCheck.version}, DumpCheck {DumpCheck.version}" );
 
         }   // end: public MainWindow
 
@@ -288,6 +288,21 @@ namespace WindowsHelloDemo
             } );
 
         }   // end: MenuSignature_Click
+
+        /// <summary>
+        /// handler function -> chapter 4: dump of this program, cdb and ClrMD look into it, the dump is deleted
+        /// </summary>
+        private async void MenuDebugger_Click( object sender, RoutedEventArgs e )
+        {
+            await Execute( async ( ) =>
+            {
+                Display( "Writing a dump of this program, cdb and ClrMD look into it ..." );
+                DumpReport report = await Task.Run( ( ) => DumpCheck.Run( TimeSpan.FromMinutes( 5 ) ) );
+                foreach ( string line in DumpCheck.Describe( report ) )
+                    Display( line );
+            } );
+
+        }   // end: MenuDebugger_Click
 
         /// <summary>
         /// one place for all errors; disables the menus while an action is running

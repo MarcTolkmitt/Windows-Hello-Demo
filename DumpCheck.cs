@@ -1,0 +1,343 @@
+/* ====================================================================
+   Copyright 2026 Marc Tolkmitt
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+==================================================================== */
+
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using Microsoft.Diagnostics.Runtime;
+using Microsoft.Win32;
+
+namespace WindowsHelloDemo
+{
+    /// <summary>
+    /// What one look into a dump found.
+    /// </summary>
+    public sealed record DumpReport( bool Written, long Size, bool Deleted, int CdbThreads,
+        string[ ] CdbLines, string[ ] ManagedLines, string Text, uint WriterThread, bool ClrMDSeesWriter );
+
+    /// <summary>
+    /// Writes a dump of this program only, lets cdb from the Windows SDK show the native stack and ClrMD the C# methods
+    /// of every thread, and deletes the dump afterwards. A dump holds the memory of the program, therefore it stays in
+    /// %LOCALAPPDATA% and lives only for this look.
+    /// The dump is written from a snapshot of the process ( PssCaptureSnapshot, then MiniDumpWriteDump ): written from
+    /// the running process itself it failed once with ERROR_PARTIAL_COPY and showed unreliable stacks ( 02.12.26 ).
+    /// Only installed release distributions, nothing from the internet ( decision 02.12.26, after Avira blocked a download
+    /// of the symbol server ): cdb takes the program files from System32 and the .NET folder ( -i ), symbols only from the
+    /// folder of this program ( -y ), and ignores the symbol path variables ( -sins ); ClrMD uses the DAC of the installed
+    /// runtime. cdb runs only from the folder of the Windows SDK, with fixed commands, and only after its signature was found valid.
+    /// No user interface, no message boxes.
+    /// created on: 02.12.26
+    /// last edit: 02.12.26
+    /// </summary>
+    public static class DumpCheck
+    {
+        /// <summary>version of the class</summary>
+        public static readonly string version = "0.1.3";
+
+        /// <summary>folder of the dumps</summary>
+        public static string DumpFolder => Path.Combine( Environment.GetFolderPath(
+            Environment.SpecialFolder.LocalApplicationData ), "Windows-Hello-Demo", "dumps" );
+
+        // MiniDumpWithDataSegs | WithFullMemory | WithHandleData | WithUnloadedModules | WithFullMemoryInfo
+        // | WithThreadInfo | WithTokenInformation: the whole memory, the stacks can be unwound
+        const uint heapDump = 0x1 | 0x2 | 0x4 | 0x20 | 0x800 | 0x1000 | 0x40000;
+
+        /// <summary>
+        /// Path of cdb.exe in the Windows SDK, null if the debugging tools are missing.
+        /// </summary>
+        public static string? CdbPath( )
+        {
+            using RegistryKey baseKey = RegistryKey.OpenBaseKey( RegistryHive.LocalMachine, RegistryView.Registry32 );
+            using RegistryKey? roots = baseKey.OpenSubKey( @"SOFTWARE\Microsoft\Windows Kits\Installed Roots" );
+            if ( roots?.GetValue( "KitsRoot10" ) is not string kitsRoot )
+                return ( null );
+            string platform = RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "arm64" : "x64";
+            string cdb = Path.Combine( kitsRoot, "Debuggers", platform, "cdb.exe" );
+            return ( File.Exists( cdb ) ? cdb : null );
+
+        }   // end: string CdbPath
+
+        /// <summary>
+        /// Writes the dump, looks into it with cdb and ClrMD, deletes it. Never throws.
+        /// </summary>
+        /// <param name="cdbLimit">time limit for cdb</param>
+        public static DumpReport Run( TimeSpan cdbLimit )
+        {
+            string dump = Path.Combine( DumpFolder, $"dump-{DateTime.Now:yyyyMMdd-HHmmss-fff}.dmp" );
+            bool written = false;
+            long size = 0;
+            int cdbThreads = 0;
+            uint writer = GetCurrentThreadId( );
+            bool clrSeesWriter = false;
+            string[ ] cdbLines = Array.Empty<string>( );
+            string[ ] managedLines = Array.Empty<string>( );
+            List<string> notes = new List<string>( );
+            try
+            {
+                Directory.CreateDirectory( DumpFolder );
+                string? error = WriteDump( dump );
+                if ( error != null )
+                    notes.Add( "dump not written: " + error );
+                else
+                {   // look into it
+                    written = true;
+                    size = new FileInfo( dump ).Length;
+                    ( cdbThreads, cdbLines, string cdbNote ) = LookWithCdb( dump, cdbLimit, writer );
+                    notes.Add( "cdb: " + cdbNote );
+                    ( managedLines, clrSeesWriter, string clrNote ) = LookWithClrMD( dump, writer );
+                    notes.Add( "ClrMD: " + clrNote );
+                }   // end: look into it
+            }
+            catch ( Exception error )
+            {   // the demo goes on
+                notes.Add( "error: " + error.Message );
+            }   // end: the demo goes on
+            finally
+            {
+                try
+                {
+                    if ( File.Exists( dump ) )
+                        File.Delete( dump );
+                }
+                catch ( Exception error )
+                {   // say it, never hide a dump that is left behind
+                    notes.Add( "could not delete the dump: " + error.Message );
+                }   // end: say it, never hide a dump that is left behind
+            }
+            // only now: after the finally above
+            bool deleted = !File.Exists( dump );
+            return ( new DumpReport( written, size, deleted, cdbThreads, cdbLines, managedLines, string.Join( "; ", notes ),
+                writer, clrSeesWriter ) );
+
+        }   // end: DumpReport Run
+
+        /// <summary>
+        /// The report as lines for the display.
+        /// </summary>
+        public static IEnumerable<string> Describe( DumpReport report )
+        {
+            yield return ( report.Written
+                ? $"Dump of this program: {report.Size / 1024.0 / 1024.0:F1} MB written, deleted afterwards: {( report.Deleted ? "yes" : "NO" )}."
+                : $"Dump of this program: {report.Text}, deleted afterwards: {( report.Deleted ? "yes" : "NO" )}." );
+            if ( !report.Written )
+                yield break;
+            yield return ( report.Text + "." );
+            yield return ( $"cdb, native stack of the thread that wrote the dump ( OS thread 0x{report.WriterThread:X}, {report.CdbThreads} threads in the dump ):" );
+            foreach ( string line in report.CdbLines )
+                yield return ( "    " + line );
+            yield return ( $"ClrMD, C# methods per thread ( finds the writing thread with DumpCheck.WriteDump: {( report.ClrMDSeesWriter ? "yes" : "no" )} ):" );
+            foreach ( string line in report.ManagedLines )
+                yield return ( "    " + line );
+
+        }   // end: IEnumerable<string> Describe
+
+        // PssCaptureSnapshot: clone of the memory, handles, threads with their context
+        const uint snapshotFlags = 0x1 | 0x4 | 0x8 | 0x10 | 0x20 | 0x40 | 0x80 | 0x100 | 0x200
+            | 0x04000000 | 0x08000000 | 0x20000000 | 0x80000000;
+        const uint contextAll = 0x10001F;   // CONTEXT_ALL ( x64 )
+        const int isProcessSnapshotCallback = 16;
+        const int S_FALSE = 1;
+
+        // kept alive while MiniDumpWriteDump runs
+        static readonly MiniDumpCallback snapshotCallback = SnapshotCallback;
+
+        /// <summary>
+        /// writes the dump of this process from a snapshot
+        /// </summary>
+        /// <returns>null on success, otherwise the reason</returns>
+        static string? WriteDump( string dump )
+        {
+            using Process self = Process.GetCurrentProcess( );
+            int result = PssCaptureSnapshot( self.Handle, snapshotFlags, contextAll, out IntPtr snapshot );
+            if ( result != 0 )
+                return ( $"PssCaptureSnapshot failed, error {result}" );
+            try
+            {
+                using FileStream file = new FileStream( dump, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None );
+                MINIDUMP_CALLBACK_INFORMATION callback = new MINIDUMP_CALLBACK_INFORMATION
+                {
+                    CallbackRoutine = Marshal.GetFunctionPointerForDelegate( snapshotCallback )
+                };
+                if ( MiniDumpWriteDump( snapshot, ( uint ) self.Id, file.SafeFileHandle, heapDump,
+                    IntPtr.Zero, IntPtr.Zero, ref callback ) )
+                    return ( null );
+                return ( $"MiniDumpWriteDump failed, error 0x{Marshal.GetLastPInvokeError( ):X8}" );
+            }
+            finally
+            {
+                PssFreeSnapshot( GetCurrentProcess( ), snapshot );
+            }
+
+        }   // end: string WriteDump
+
+        /// <summary>
+        /// tells MiniDumpWriteDump that the handle is a snapshot ( IsProcessSnapshotCallback: S_FALSE )
+        /// </summary>
+        static bool SnapshotCallback( IntPtr param, IntPtr input, IntPtr output )
+        {
+            // MINIDUMP_CALLBACK_INPUT ( packed to 4 bytes in dbghelp.h ): ULONG ProcessId, HANDLE ProcessHandle, ULONG CallbackType
+            int type = Marshal.ReadInt32( input, 4 + IntPtr.Size );
+            if ( type == isProcessSnapshotCallback )
+                Marshal.WriteInt32( output, S_FALSE );   // MINIDUMP_CALLBACK_OUTPUT.Status
+            return ( true );
+
+        }   // end: bool SnapshotCallback
+
+        /// <summary>
+        /// cdb with fixed commands: stacks of all threads ( "~*k" ), then quit. Keeps the stack of the thread
+        /// that called MiniDumpWriteDump.
+        /// </summary>
+        static ( int threads, string[ ] lines, string note ) LookWithCdb( string dump, TimeSpan limit, uint writer )
+        {
+            string? cdb = CdbPath( );
+            if ( cdb == null )
+                return ( 0, Array.Empty<string>( ), "not found: no debugging tools in the Windows SDK" );
+            SignatureResult own = SignatureCheck.Check( cdb );
+            if ( !own.Valid )
+                return ( 0, Array.Empty<string>( ), "not started, its own signature is not valid: " + own.Text );
+
+            // program files only from installed folders, symbols only from the folder of this program
+            string images = string.Join( ";", Environment.SystemDirectory,
+                RuntimeEnvironment.GetRuntimeDirectory( ), AppContext.BaseDirectory );
+            ProcessStartInfo start = new ProcessStartInfo( cdb )
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            foreach ( string argument in new[ ] { "-sins", "-z", dump,
+                "-y", AppContext.BaseDirectory,
+                "-i", images,
+                "-c", "~*k 40; q" } )
+                start.ArgumentList.Add( argument );
+            using Process process = Process.Start( start ) ?? throw new InvalidOperationException( "cdb did not start" );
+            process.StandardInput.Close( );
+            Task<string> output = process.StandardOutput.ReadToEndAsync( );
+            Task<string> errors = process.StandardError.ReadToEndAsync( );
+            if ( !process.WaitForExit( ( int ) limit.TotalMilliseconds ) )
+            {   // hangs: stop it
+                process.Kill( true );
+                return ( 0, Array.Empty<string>( ), $"time limit of {limit.TotalSeconds:F0} s reached, stopped" );
+            }   // end: hangs: stop it
+            Task.WaitAll( output, errors );
+
+            // split into threads: a thread starts with a line like "   3  Id: 1a2c.3b4 Suspend: ...", 3b4 = OS thread
+            List<( uint id, List<string> frames )> threads = new List<( uint, List<string> )>( );
+            foreach ( string raw in output.Result.Split( '\n' ) )
+            {   // every line of the output
+                string line = raw.TrimEnd( );
+                int at = line.IndexOf( " Id: ", StringComparison.Ordinal );
+                if ( at >= 0 && line.Contains( "Suspend:" ) )
+                {   // new thread
+                    string ids = line.Substring( at + 5 ).Split( ' ' )[ 0 ];
+                    string tid = ids.Contains( '.' ) ? ids.Substring( ids.IndexOf( '.' ) + 1 ) : "";
+                    threads.Add( ( uint.TryParse( tid, System.Globalization.NumberStyles.HexNumber, null, out uint id ) ? id : 0, new List<string>( ) ) );
+                }   // end: new thread
+                else if ( threads.Count > 0 && line.Contains( '!' ) )
+                    threads[ ^1 ].frames.Add( line );
+            }   // end: every line of the output
+            List<string>? frames = threads.FirstOrDefault( t => t.id == writer ).frames;
+            string[ ] lines = ( frames ?? new List<string>( ) )
+                .Select( l => FrameOnly( l ) )
+                .Take( 12 )
+                .ToArray( );
+            string note = frames != null
+                ? $"exit code {process.ExitCode}, {threads.Count} threads"
+                : $"exit code {process.ExitCode}, {threads.Count} threads, the writing thread was not found";
+            return ( threads.Count, lines, note );
+
+        }   // end: LookWithCdb
+
+        /// <summary>
+        /// the frame of a cdb stack line without the two addresses in front ( "Child-SP RetAddr Call Site" ):
+        /// the column with module!function
+        /// </summary>
+        static string FrameOnly( string line )
+        {
+            string[ ] parts = line.Split( ' ', StringSplitOptions.RemoveEmptyEntries );
+            return ( parts.LastOrDefault( part => part.Contains( '!' ) ) ?? line.Trim( ) );
+
+        }   // end: string FrameOnly
+
+        /// <summary>
+        /// ClrMD: the C# methods of every thread that has some, at most 8 per thread
+        /// </summary>
+        static ( string[ ] lines, bool seesWriter, string note ) LookWithClrMD( string dump, uint writer )
+        {
+            using DataTarget target = DataTarget.LoadDump( dump );
+            ClrInfo? info = target.ClrVersions.FirstOrDefault( );
+            if ( info == null )
+                return ( Array.Empty<string>( ), false, "no .NET runtime found in the dump" );
+            using ClrRuntime runtime = info.CreateRuntime( );
+            List<string> lines = new List<string>( );
+            int withMethods = 0;
+            bool seesWriter = false;
+            foreach ( ClrThread thread in runtime.Threads )
+            {   // every thread of the runtime
+                if ( !thread.IsAlive )
+                    continue;
+                string[ ] methods = thread.EnumerateStackTrace( )
+                    .Where( frame => frame.Method != null )
+                    .Select( frame => frame.Method!.Signature ?? "?" )
+                    .Take( 8 )
+                    .ToArray( );
+                if ( methods.Length == 0 )
+                    continue;
+                withMethods++;
+                bool isWriter = thread.OSThreadId == writer;
+                if ( isWriter && methods.Any( m => m.Contains( "DumpCheck.WriteDump" ) ) )
+                    seesWriter = true;
+                lines.Add( $"thread {thread.ManagedThreadId} ( OS 0x{thread.OSThreadId:X} ){( isWriter ? ", wrote the dump" : "" )}:" );
+                lines.AddRange( methods.Select( m => "    " + m ) );
+            }   // end: every thread of the runtime
+            return ( lines.ToArray( ), seesWriter, $".NET {info.Version}, {withMethods} threads with C# methods" );
+
+        }   // end: LookWithClrMD
+
+        // ---------------------------------------------     native declarations
+
+        [StructLayout( LayoutKind.Sequential, Pack = 4 )]
+        struct MINIDUMP_CALLBACK_INFORMATION
+        {
+            public IntPtr CallbackRoutine;
+            public IntPtr CallbackParam;
+        }   // end: MINIDUMP_CALLBACK_INFORMATION
+
+        [UnmanagedFunctionPointer( CallingConvention.Winapi )]
+        [return: MarshalAs( UnmanagedType.Bool )]
+        delegate bool MiniDumpCallback( IntPtr param, IntPtr input, IntPtr output );
+
+        [DllImport( "dbghelp.dll", SetLastError = true )]
+        [return: MarshalAs( UnmanagedType.Bool )]
+        static extern bool MiniDumpWriteDump( IntPtr process, uint processId, Microsoft.Win32.SafeHandles.SafeFileHandle file,
+            uint dumpType, IntPtr exceptionParam, IntPtr userStreamParam, ref MINIDUMP_CALLBACK_INFORMATION callbackParam );
+
+        [DllImport( "kernel32.dll" )]
+        static extern int PssCaptureSnapshot( IntPtr process, uint captureFlags, uint threadContextFlags, out IntPtr snapshot );
+
+        [DllImport( "kernel32.dll" )]
+        static extern int PssFreeSnapshot( IntPtr process, IntPtr snapshot );
+
+        [DllImport( "kernel32.dll" )]
+        static extern IntPtr GetCurrentProcess( );
+
+        [DllImport( "kernel32.dll" )]
+        static extern uint GetCurrentThreadId( );
+
+    }   // end: DumpCheck
+}   // end: namespace WindowsHelloDemo

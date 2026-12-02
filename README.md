@@ -139,20 +139,72 @@ signtool is taken only from the folder of the Windows SDK ( `KitsRoot10` in the 
 
 **Limits:** revoked certificates are not recognised. A changed copy of a file that only a catalog knows shows 'not signed', not 'changed': its hash is in no catalog any more, so changed and never signed look the same. Times are shown in local time; signtool shows the time stamp of a summer date one hour earlier ( it seems to use today's offset ). Without the Windows SDK only the own check runs.
 
+## 4. Debugger ( Debugger )
+
+The menu 'Windows SDK', item '4: debugger, look into a dump of this program', writes a dump of the demo itself, lets two tools look into it and deletes it again. A dump is the frozen state of a program: threads, their stacks and the memory. `cdb` from the Windows SDK is the debugger for the command line; it shows the native stacks. ClrMD ( package `Microsoft.Diagnostics.Runtime` from Microsoft ) reads the same dump in C# and names the C# methods of every thread, which `cdb` alone cannot do.
+
+```c#
+                DumpReport report = await Task.Run( ( ) => DumpCheck.Run( TimeSpan.FromMinutes( 5 ) ) );
+                foreach ( string line in DumpCheck.Describe( report ) )
+                    Display( line );
+```
+
+The call from the menu. Dump, `cdb`, ClrMD and deleting all happen in `DumpCheck.Run`, outside the user interface thread.
+
+```c#
+            int result = PssCaptureSnapshot( self.Handle, snapshotFlags, contextAll, out IntPtr snapshot );
+```
+
+```c#
+                if ( MiniDumpWriteDump( snapshot, ( uint ) self.Id, file.SafeFileHandle, heapDump,
+                    IntPtr.Zero, IntPtr.Zero, ref callback ) )
+                    return ( null );
+```
+
+First a snapshot of the process, then the dump is written from the snapshot. Written directly from the running process it failed once ( only part of the memory could be read ) and showed broken stacks.
+
+```c#
+            foreach ( string argument in new[ ] { "-sins", "-z", dump,
+                "-y", AppContext.BaseDirectory,
+                "-i", images,
+                "-c", "~*k 40; q" } )
+                start.ArgumentList.Add( argument );
+```
+
+`cdb` gets fixed commands: the stacks of all threads, then quit. Only installed release software is used, nothing from the internet: the program files come from `System32` and the .NET folder ( `-i` ), the symbols only from the folder of this program ( `-y` ), and the variables for symbol paths are ignored ( `-sins` ). `cdb` starts only when its own signature is valid ( chapter 3 ).
+
+```c#
+            using DataTarget target = DataTarget.LoadDump( dump );
+            ClrInfo? info = target.ClrVersions.FirstOrDefault( );
+```
+
+```c#
+            using ClrRuntime runtime = info.CreateRuntime( );
+```
+
+ClrMD opens the dump and uses the matching part of the installed .NET runtime to read it.
+
+The program shows the size of the dump and whether it was deleted, the native stack of the thread that wrote the dump, and the C# methods of every thread. Both tools look at the same thread: its number from Windows is kept and searched in both answers.
+
+**Limits:** the dump holds the whole memory of the program; it is written to `%LOCALAPPDATA%\Windows-Hello-Demo\dumps` and deleted at once, but needs about 0.5 GB for a short time. Without the symbol server of Microsoft, `cdb` names functions of Windows only roughly ( export plus offset ) and C# methods not at all. Why no symbol server: a security program blocked one of its downloads ( a storage address of Microsoft that is not part of a release distribution ), so the demo stays with installed software. ClrMD brings 10 more libraries of Microsoft into the program folder ( list below ).
+
 ## Classes and requirements
 
 - 'WindowsHello' 0.1.2: asks Windows Hello, no user interface of its own, one question at a time.
 - 'HelloSignIn' 0.1.4: the three variants.
 - 'SignatureCheck' 0.1.1: checks signatures with WinVerifyTrust, runs signtool for comparison; no user interface of its own.
-- 'MainWindow' 0.2.0 and 'App' 0.1: the demo. All versions are shown at the start.
-- .NET 10, `net10.0-windows10.0.26100.0`. The Windows part comes from the package `Microsoft.Windows.SDK.NET.Ref`, which the .NET SDK fetches by itself.
+- 'DumpCheck' 0.1.3: dump of this program from a snapshot, `cdb` and ClrMD look into it, the dump is deleted; no user interface of its own.
+- 'MainWindow' 0.2.1 and 'App' 0.1: the demo. All versions are shown at the start.
+- .NET 11, `net11.0-windows10.0.26100.0` ( release 11.0.0 ). The Windows part comes from the package `Microsoft.Windows.SDK.NET.Ref`, which the .NET SDK fetches by itself.
+- Chapters 3 and 4 need the Windows SDK ( `signtool`, `cdb` ); without it they say so.
+- Package `Microsoft.Diagnostics.Runtime` 4.2.751201 ( release, signed by Microsoft and nuget.org ). With .NET 11 it puts these libraries into the program folder ( 3.3 MB together with ClrMD, counted in the built folder ): Azure.Core, Azure.Identity, Microsoft.Bcl.AsyncInterfaces, Microsoft.Diagnostics.NETCore.Client, Microsoft.Identity.Client, Microsoft.Identity.Client.Extensions.Msal, Microsoft.IdentityModel.Abstractions, Microsoft.Security.AntiSSRF, System.ClientModel, System.Memory.Data. Only release versions are used.
 - License: Apache 2.0, file `LICENSE`.
 
 ## Appendix
 
 ### Tests and what they are good for
 
-State 01.12.2026 ( chapters 1 and 2 ) and 02.12.2026 ( chapter 3 ), one computer ( Windows 11, fingerprint reader ). The tests are small programs kept outside of this repository; the DLL in the test folder was compared with the built one by its hash.
+State 01.12.2026 ( chapters 1 and 2, .NET 10 ) and 02.12.2026 ( chapters 3 and 4, .NET 11 ), one computer ( Windows 11, fingerprint reader ). The tests are small programs kept outside of this repository; the DLL in the test folder was compared with the built one by its hash.
 
 |What it checks and why|How|Result|
 |-|-|-|
@@ -177,5 +229,11 @@ State 01.12.2026 ( chapters 1 and 2 ) and 02.12.2026 ( chapter 3 ), one computer
 |time stamp compared with `signtool verify /v`|by hand, two files|same time in November, one hour apart in August|
 |the menu item exists, version line|UI automation|as expected|
 |choosing a file in the real dialog: a catalog file of Windows, a signed program of another company, an unsigned program|by hand, text read from the window|catalog valid, embedded valid, not signed; signtool agreed each time ( exit codes 0, 0, 1 )|
+|chapter 3 again after the change to .NET 11|test program|23 of 23, as with .NET 10|
+|dump written and deleted, `cdb` and ClrMD find the same thread, ClrMD names the methods up to `Main`|test program, three runs|as expected; dump of the test program 113 MB, 1 to 4 s|
+|`cdb` stopped by a time limit of 1 ms: the dump must still be deleted|test program|stopped, deleted|
+|nothing fetched from the internet: no symbol cache may appear|test program; a security program watched its log during the runs|no symbol cache, no message|
+|no dump left behind ( with a check that a left file would be found )|test program|none left|
+|the menu item in the real demo|UI automation, text read from the window|dump 467 MB, deleted, 35 threads, ClrMD shows `App.Main` on the user interface thread, menu enabled again|
 
-Not tested: closing the program while Hello asks, a refused finger up to the end, the PIN instead of the finger, a computer without Hello. Chapter 3: cancelling the file dialog, revoked or expired certificates, a computer without the Windows SDK, whether signtool asks the internet.
+Not tested: closing the program while Hello asks, a refused finger up to the end, the PIN instead of the finger, a computer without Hello. Chapter 3: cancelling the file dialog, revoked or expired certificates, a computer without the Windows SDK, whether signtool asks the internet. Chapter 4: a computer without the debugging tools, a dump while Windows Hello asks, very little free disk space, other processor types ( only x64 ).
