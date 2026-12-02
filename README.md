@@ -127,7 +127,7 @@ The embedded signature comes first. Only without one the catalogs of Windows are
             };
 ```
 
-WinVerifyTrust is the function of Windows that signtool uses as well. No dialog, no check for revoked certificates and nothing fetched from the internet.
+WinVerifyTrust is the function of Windows that signtool uses as well. No dialog, no check for revoked certificates, and Windows is told to use only what it has already stored instead of fetching from the internet ( `WTD_CACHE_ONLY_URL_RETRIEVAL`; not measured ).
 
 ```c#
             SignatureResult own = Check( tool );
@@ -137,13 +137,13 @@ WinVerifyTrust is the function of Windows that signtool uses as well. No dialog,
 
 signtool is taken only from the folder of the Windows SDK ( `KitsRoot10` in the registry ) and starts only when its own signature is valid. The file goes in as one argument, never as part of a command line.
 
-**Limits:** revoked certificates are not recognised. Times are shown in local time; signtool shows the time stamp of a summer date one hour earlier ( it seems to use today's offset ). Without the Windows SDK only the own check runs.
+**Limits:** revoked certificates are not recognised. A changed copy of a file that only a catalog knows shows 'not signed', not 'changed': its hash is in no catalog any more, so changed and never signed look the same. Times are shown in local time; signtool shows the time stamp of a summer date one hour earlier ( it seems to use today's offset ). Without the Windows SDK only the own check runs.
 
 ## Classes and requirements
 
 - 'WindowsHello' 0.1.2: asks Windows Hello, no user interface of its own, one question at a time.
 - 'HelloSignIn' 0.1.4: the three variants.
-- 'SignatureCheck' 0.1: checks signatures with WinVerifyTrust, runs signtool for comparison; no user interface of its own.
+- 'SignatureCheck' 0.1.1: checks signatures with WinVerifyTrust, runs signtool for comparison; no user interface of its own.
 - 'MainWindow' 0.2.0 and 'App' 0.1: the demo. All versions are shown at the start.
 - .NET 10, `net10.0-windows10.0.26100.0`. The Windows part comes from the package `Microsoft.Windows.SDK.NET.Ref`, which the .NET SDK fetches by itself.
 - License: Apache 2.0, file `LICENSE`.
@@ -170,8 +170,10 @@ State 01.12.2026 ( chapters 1 and 2 ) and 02.12.2026 ( chapter 3 ), one computer
 
 |signatures: embedded ( dotnet.exe ), catalog ( notepad.exe, cmd.exe, where.exe, whoami.exe, hosts ), embedded and in a catalog ( kernel32.dll, ntdll.dll ), not signed ( the demo itself ), text file|test program, compared with `Get-AuthenticodeSignature` and `signtool verify /pa` without catalog search|all as expected; for kernel32.dll and ntdll.dll PowerShell names the catalog, signtool confirms the embedded signature|
 |an unchanged copy must stay valid, a copy with one changed byte must not|test program|valid / changed after signing|
-|empty, missing, locked file, no path|test program|clear message, no crash|
-|signtool: valid, changed, not signed, kernel32.dll|test program|exit codes 0, 1, 1, 0|
+|the same with notepad.exe, which only a catalog knows|test program|unchanged copy elsewhere: valid ( the catalog looks for the hash, not the path ); changed copy: not signed|
+|a catalog file ( `.cat` ) itself|test program|valid|
+|empty, missing, locked file, a folder, no path|test program|clear message, no crash|
+|signtool: valid, changed, not signed, kernel32.dll, missing file, no path|test program|exit codes 0, 1, 1, 0, 1; without a path not started|
 |time stamp compared with `signtool verify /v`|by hand, two files|same time in November, one hour apart in August|
 |the menu item exists, version line|UI automation|as expected|
 

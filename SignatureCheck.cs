@@ -65,7 +65,7 @@ namespace WindowsHelloDemo
     public static class SignatureCheck
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.1";
+        public static readonly string version = "0.1.1";
 
         // results of WinVerifyTrust
         const int TRUST_E_NOSIGNATURE = unchecked( ( int ) 0x800B0100 );
@@ -177,28 +177,31 @@ namespace WindowsHelloDemo
 
         /// <summary>
         /// Lets signtool check the same file ( "verify /pa /a" ), for comparison. Fixed arguments, the file
-        /// goes in as one argument. Time limit 30 s, no window.
+        /// goes in as one argument. Time limit 30 s, no window. Never throws.
         /// </summary>
         public static SignToolAnswer RunSignTool( string path )
         {
-            string? tool = SignToolPath( );
-            if ( tool == null )
-                return ( new SignToolAnswer( false, -1, "not found: the Windows SDK is not installed" ) );
-            SignatureResult own = Check( tool );
-            if ( !own.Valid )
-                return ( new SignToolAnswer( false, -1, "not started, its own signature is not valid: " + own.Text ) );
-
-            ProcessStartInfo start = new ProcessStartInfo( tool )
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true
-            };
-            foreach ( string argument in new[ ] { "verify", "/pa", "/a", Path.GetFullPath( path ) } )
-                start.ArgumentList.Add( argument );
             try
             {
+                if ( string.IsNullOrWhiteSpace( path ) )
+                    return ( new SignToolAnswer( false, -1, "not started: no file given" ) );
+                string file = Path.GetFullPath( path );
+                string? tool = SignToolPath( );
+                if ( tool == null )
+                    return ( new SignToolAnswer( false, -1, "not found: no signtool.exe in the Windows SDK for this platform" ) );
+                SignatureResult own = Check( tool );
+                if ( !own.Valid )
+                    return ( new SignToolAnswer( false, -1, "not started, its own signature is not valid: " + own.Text ) );
+
+                ProcessStartInfo start = new ProcessStartInfo( tool )
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true
+                };
+                foreach ( string argument in new[ ] { "verify", "/pa", "/a", file } )
+                    start.ArgumentList.Add( argument );
                 using Process process = Process.Start( start )
                     ?? throw new InvalidOperationException( "the process did not start" );
                 Task<string> output = process.StandardOutput.ReadToEndAsync( );
