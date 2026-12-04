@@ -29,7 +29,7 @@ namespace WindowsHelloDemo
         /// created on: 01.12.26
         /// last edit: 04.12.26
         /// </summary>
-        Version version = new Version( "0.3.1" );
+        Version version = new Version( "0.3.2" );
 
         readonly WindowsHello hello = new WindowsHello( );
         readonly CancellationTokenSource closing = new CancellationTokenSource( );
@@ -294,7 +294,12 @@ namespace WindowsHelloDemo
         /// </summary>
         private async void MenuSignCopy_Click( object sender, RoutedEventArgs e )
         {
-            string program = Environment.ProcessPath ?? "";
+            string? program = TestSigning.OwnProgram( );
+            if ( program == null )
+            {   // e.g. only the DLL was copied
+                Display( $"Not signed: no program file next to the program ( {AppContext.BaseDirectory} )." );
+                return;
+            }   // end: e.g. only the DLL was copied
             await Execute( async ( ) =>
             {
                 Display( "Signing a copy of this program with the test certificate ..." );

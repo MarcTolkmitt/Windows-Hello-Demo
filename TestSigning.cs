@@ -40,7 +40,7 @@ namespace WindowsHelloDemo
     public static class TestSigning
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.1.2";
+        public static readonly string version = "0.1.3";
 
         /// <summary>subject of the test certificate</summary>
         public const string Subject = "CN=Windows-Hello-Demo test certificate";
@@ -50,6 +50,17 @@ namespace WindowsHelloDemo
             Environment.SpecialFolder.LocalApplicationData ), "Windows-Hello-Demo", "signed" );
 
         const string codeSigning = "1.3.6.1.5.5.7.3.3";
+
+        /// <summary>
+        /// The program file of this demo ( Windows-Hello-Demo.exe ) in the folder of the program, null if it is missing.
+        /// Not Environment.ProcessPath: started as "dotnet Windows-Hello-Demo.dll" that is dotnet.exe ( measured 04.12.26 ).
+        /// </summary>
+        public static string? OwnProgram( )
+        {
+            string path = Path.Combine( AppContext.BaseDirectory, typeof( TestSigning ).Assembly.GetName( ).Name + ".exe" );
+            return ( File.Exists( path ) ? path : null );
+
+        }   // end: string? OwnProgram
 
         /// <summary>
         /// The test certificates with a private key in the store of the current user.
