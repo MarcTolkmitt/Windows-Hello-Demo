@@ -40,7 +40,7 @@ namespace WindowsHelloDemo
     public static class TestSigning
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.1.3";
+        public static readonly string version = "0.1.4";
 
         /// <summary>subject of the test certificate</summary>
         public const string Subject = "CN=Windows-Hello-Demo test certificate";
@@ -194,20 +194,7 @@ namespace WindowsHelloDemo
             List<string> notes = new List<string>( );
             try
             {
-                List<X509Certificate2> found = Find( );
-                X509Certificate2 certificate;
-                if ( found.Count > 0 )
-                    certificate = found[ 0 ];
-                else
-                {   // first time
-                    certificate = Create( );
-                    created = true;
-                }   // end: first time
-                thumbprint = certificate.Thumbprint;
-                foreach ( X509Certificate2 c in found )
-                    c.Dispose( );
-                if ( created )
-                    certificate.Dispose( );
+                thumbprint = Thumbprint( out created );
 
                 Directory.CreateDirectory( CopyFolder );
                 string name = Path.GetFileNameWithoutExtension( source );
@@ -237,6 +224,31 @@ namespace WindowsHelloDemo
         }   // end: SigningReport SignCopy
 
         /// <summary>
+        /// Thumbprint of the test certificate; creates it if it is missing ( chapters 3c and 3f ).
+        /// </summary>
+        /// <param name="created">true if it was created now</param>
+        internal static string Thumbprint( out bool created )
+        {
+            created = false;
+            List<X509Certificate2> found = Find( );
+            X509Certificate2 certificate;
+            if ( found.Count > 0 )
+                certificate = found[ 0 ];
+            else
+            {   // first time
+                certificate = Create( );
+                created = true;
+            }   // end: first time
+            string thumbprint = certificate.Thumbprint;
+            foreach ( X509Certificate2 c in found )
+                c.Dispose( );
+            if ( created )
+                certificate.Dispose( );
+            return ( thumbprint );
+
+        }   // end: string Thumbprint
+
+        /// <summary>
         /// The report as lines for the display.
         /// </summary>
         public static IEnumerable<string> Describe( SigningReport report )
@@ -257,7 +269,7 @@ namespace WindowsHelloDemo
         /// <summary>
         /// signtool sign with fixed arguments: SHA256, certificate by thumbprint from CurrentUser\My, no time stamp
         /// </summary>
-        static ( bool ok, string text ) RunSign( string file, string thumbprint )
+        internal static ( bool ok, string text ) RunSign( string file, string thumbprint )
         {
             SignToolAnswer answer = SignatureCheck.RunTool(
                 new[ ] { "sign", "/fd", "SHA256", "/sha1", thumbprint, "/s", "My", file }, 60, "Successfully signed" );
@@ -268,7 +280,7 @@ namespace WindowsHelloDemo
         /// <summary>
         /// changes one byte in the first quarter of the file, far away from the signature at its end
         /// </summary>
-        static void ChangeOneByte( string file )
+        internal static void ChangeOneByte( string file )
         {
             using FileStream stream = new FileStream( file, FileMode.Open, FileAccess.ReadWrite, FileShare.None );
             long position = stream.Length / 4;

@@ -61,13 +61,14 @@ namespace WindowsHelloDemo
     /// ( WTD_CACHE_ONLY_URL_RETRIEVAL, not measured ).
     /// signtool runs only from the folder of the Windows SDK and only after its own signature was found valid; one way for
     /// every call ( RunTool ): time limit, stop with children, check that it is gone.
+    /// CheckInCatalog checks a file against one given catalog file ( chapter 3f ), not against the catalogs of Windows.
     /// created on: 02.12.26
     /// last edit: 04.12.26
     /// </summary>
     public static class SignatureCheck
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.2.0";
+        public static readonly string version = "0.2.1";
 
         // results of WinVerifyTrust
         const int TRUST_E_NOSIGNATURE = unchecked( ( int ) 0x800B0100 );
@@ -141,6 +142,100 @@ namespace WindowsHelloDemo
         }   // end: SignatureResult Check
 
         /// <summary>
+        /// Checks a file against one given catalog file: is its hash listed there, and is the catalog validly signed?
+        /// The catalog does not have to be installed in Windows. Never throws: every problem comes back as a result with a text.
+        /// </summary>
+        /// <param name="path">file to check</param>
+        /// <param name="catalogPath">catalog file ( .cat )</param>
+        public static SignatureResult CheckInCatalog( string path, string catalogPath )
+        {
+            if ( string.IsNullOrWhiteSpace( path ) || string.IsNullOrWhiteSpace( catalogPath ) )
+                return ( Simple( SignatureState.Unreadable, "no file or no catalog given" ) );
+            string file;
+            string catalogFile;
+            try
+            {
+                file = Path.GetFullPath( path );
+                catalogFile = Path.GetFullPath( catalogPath );
+                if ( !File.Exists( file ) )
+                    return ( Simple( SignatureState.Unreadable, "file not found" ) );
+                if ( !File.Exists( catalogFile ) )
+                    return ( Simple( SignatureState.Unreadable, "catalog not found" ) );
+            }
+            catch ( Exception error )
+            {   // invalid name
+                return ( Simple( SignatureState.Unreadable, "the file or the catalog cannot be read: " + error.Message ) );
+            }   // end: invalid name
+
+            try
+            {
+                if ( !CryptCATAdminAcquireContext2( out IntPtr admin, IntPtr.Zero, "SHA256", IntPtr.Zero, 0 ) )
+                    return ( Simple( SignatureState.Error, $"check failed: no SHA256 context ( error {Marshal.GetLastWin32Error( )} )" ) );
+                try
+                {
+                    byte[ ]? hash = FileHash( admin, file );
+                    if ( hash == null )
+                        return ( Simple( SignatureState.Unreadable, "the hash of the file cannot be calculated" ) );
+                    string tag = Convert.ToHexString( hash );
+                    IntPtr catalog = CryptCATOpen( catalogFile, CRYPTCAT_OPEN_EXISTING, IntPtr.Zero, 0, 0 );
+                    if ( catalog == INVALID_HANDLE_VALUE )
+                        return ( Simple( SignatureState.Unreadable, $"the catalog cannot be read ( error {Marshal.GetLastWin32Error( )} )" ) );
+                    try
+                    {
+                        if ( CryptCATGetMemberInfo( catalog, tag ) == IntPtr.Zero )
+                            return ( new SignatureResult( SignatureState.NotSigned, "not listed in this catalog ( its hash is not in it )",
+                                true, null, null, 0, null, 0 ) );
+                    }
+                    finally
+                    {
+                        CryptCATClose( catalog );
+                    }
+                    int code = VerifyCatalogMember( admin, catalogFile, file, hash, out SignerData signer );
+                    // WinVerifyTrust says "no signature" also when the signature of the catalog does not match its content
+                    // ( measured 04.12.26 ): a signer in the file tells the two apart
+                    if ( code == TRUST_E_NOSIGNATURE && HasSigner( catalogFile ) )
+                        return ( new SignatureResult( SignatureState.Tampered, "NOT valid, the catalog carries a signature that does not match its content",
+                            true, null, null, 0, null, code ) );
+                    if ( code == TRUST_E_NOSIGNATURE )
+                        return ( new SignatureResult( SignatureState.NotSigned, "listed in this catalog, but the catalog is not signed",
+                            true, null, null, 0, null, code ) );
+                    return ( Result( code, true, signer ) );
+                }
+                finally
+                {
+                    CryptCATAdminReleaseContext( admin, 0 );
+                }
+            }
+            catch ( Exception error ) when ( error is IOException || error is UnauthorizedAccessException )
+            {   // locked, no access: as in Check
+                return ( Simple( SignatureState.Unreadable, "the file cannot be read: " + error.Message ) );
+            }   // end: locked, no access: as in Check
+            catch ( Exception error )
+            {   // never report a signature that was not checked
+                return ( Simple( SignatureState.Error, "check failed: " + error.Message ) );
+            }   // end: never report a signature that was not checked
+
+        }   // end: SignatureResult CheckInCatalog
+
+        /// <summary>
+        /// true if the file is a signed message ( PKCS #7 ) with at least one signer, whether the signature is valid or not
+        /// </summary>
+        static bool HasSigner( string file )
+        {
+            try
+            {
+                System.Security.Cryptography.Pkcs.SignedCms message = new System.Security.Cryptography.Pkcs.SignedCms( );
+                message.Decode( File.ReadAllBytes( file ) );
+                return ( message.SignerInfos.Count > 0 );
+            }
+            catch ( System.Security.Cryptography.CryptographicException )
+            {   // not a signed message
+                return ( false );
+            }   // end: not a signed message
+
+        }   // end: bool HasSigner
+
+        /// <summary>
         /// The result in one line of words, for the display.
         /// </summary>
         public static string Describe( string path, SignatureResult result )
@@ -161,6 +256,15 @@ namespace WindowsHelloDemo
         /// </summary>
         public static string? SignToolPath( )
         {
+            return ( SdkToolPath( "signtool.exe" ) );
+
+        }   // end: string SignToolPath
+
+        /// <summary>
+        /// Path of a tool in the Windows SDK ( newest version, e.g. signtool.exe or makecat.exe ), null if it is missing.
+        /// </summary>
+        internal static string? SdkToolPath( string name )
+        {
             using RegistryKey baseKey = RegistryKey.OpenBaseKey( RegistryHive.LocalMachine, RegistryView.Registry32 );
             using RegistryKey? roots = baseKey.OpenSubKey( @"SOFTWARE\Microsoft\Windows Kits\Installed Roots" );
             if ( roots?.GetValue( "KitsRoot10" ) is not string kitsRoot )
@@ -172,10 +276,10 @@ namespace WindowsHelloDemo
             return ( Directory.GetDirectories( bin, "10.*" )
                 .Where( folder => Version.TryParse( Path.GetFileName( folder ), out _ ) )
                 .OrderByDescending( folder => Version.Parse( Path.GetFileName( folder ) ) )
-                .Select( folder => Path.Combine( folder, platform, "signtool.exe" ) )
+                .Select( folder => Path.Combine( folder, platform, name ) )
                 .FirstOrDefault( File.Exists ) );
 
-        }   // end: string SignToolPath
+        }   // end: string SdkToolPath
 
         /// <summary>
         /// Lets signtool check the same file ( "verify /pa /a" ), for comparison. Fixed arguments, the file
@@ -206,17 +310,20 @@ namespace WindowsHelloDemo
         /// <param name="arguments">fixed arguments, each one goes in as one argument</param>
         /// <param name="limitSeconds">time limit in seconds</param>
         /// <param name="success">start of the line signtool writes on success</param>
-        internal static SignToolAnswer RunTool( IEnumerable<string> arguments, int limitSeconds, string success )
+        /// <param name="name">tool in the Windows SDK, signtool.exe if not given</param>
+        /// <param name="folder">working folder of the tool, the current one if not given</param>
+        internal static SignToolAnswer RunTool( IEnumerable<string> arguments, int limitSeconds, string success, string name = "signtool.exe",
+            string? folder = null )
         {
             try
             {
-                string? tool = SignToolPath( );
+                string? tool = SdkToolPath( name );
                 if ( tool == null )
-                    return ( new SignToolAnswer( false, -1, "not found: no signtool.exe in the Windows SDK for this platform" ) );
+                    return ( new SignToolAnswer( false, -1, $"not found: no {name} in the Windows SDK for this platform" ) );
                 SignatureResult own = Check( tool );
                 if ( !own.Valid )
                     return ( new SignToolAnswer( false, -1, "not started, its own signature is not valid: " + own.Text ) );
-                return ( RunChecked( tool, arguments, limitSeconds, success ) );
+                return ( RunCheckedIn( tool, arguments, limitSeconds, success, folder ) );
             }
             catch ( Exception error )
             {   // the demo goes on
@@ -230,8 +337,18 @@ namespace WindowsHelloDemo
         /// </summary>
         static SignToolAnswer RunChecked( string tool, IEnumerable<string> arguments, int limitSeconds, string success )
         {
+            return ( RunCheckedIn( tool, arguments, limitSeconds, success, null ) );
+
+        }   // end: SignToolAnswer RunChecked
+
+        /// <summary>
+        /// as RunChecked, in the given working folder ( null: the current one )
+        /// </summary>
+        static SignToolAnswer RunCheckedIn( string tool, IEnumerable<string> arguments, int limitSeconds, string success, string? folder )
+        {
             ProcessStartInfo start = new ProcessStartInfo( tool )
             {
+                WorkingDirectory = folder ?? "",
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardOutput = true,
@@ -271,7 +388,7 @@ namespace WindowsHelloDemo
                 ?? "no output";
             return ( new SignToolAnswer( true, process.ExitCode, $"exit code {process.ExitCode} after {milliseconds} ms, {line}" ) );
 
-        }   // end: SignToolAnswer RunChecked
+        }   // end: SignToolAnswer RunCheckedIn
 
         // ---------------------------------------------     WinVerifyTrust
 
@@ -612,6 +729,21 @@ namespace WindowsHelloDemo
         [DllImport( "wintrust.dll" )]
         [return: MarshalAs( UnmanagedType.Bool )]
         static extern bool CryptCATAdminReleaseContext( IntPtr catAdmin, uint flags );
+
+        // a catalog file opened directly ( chapter 3f )
+        const uint CRYPTCAT_OPEN_EXISTING = 0x00000002;
+        static readonly IntPtr INVALID_HANDLE_VALUE = new IntPtr( -1 );
+
+        [DllImport( "wintrust.dll", CharSet = CharSet.Unicode, SetLastError = true )]
+        static extern IntPtr CryptCATOpen( string fileName, uint openFlags, IntPtr provider, uint publicVersion, uint encodingType );
+
+        // the member belongs to the open catalog, it is not freed on its own
+        [DllImport( "wintrust.dll", CharSet = CharSet.Unicode )]
+        static extern IntPtr CryptCATGetMemberInfo( IntPtr catalog, string referenceTag );
+
+        [DllImport( "wintrust.dll" )]
+        [return: MarshalAs( UnmanagedType.Bool )]
+        static extern bool CryptCATClose( IntPtr catalog );
 
     }   // end: SignatureCheck
 }   // end: namespace WindowsHelloDemo

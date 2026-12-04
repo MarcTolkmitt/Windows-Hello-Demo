@@ -29,7 +29,7 @@ namespace WindowsHelloDemo
         /// created on: 01.12.26
         /// last edit: 04.12.26
         /// </summary>
-        Version version = new Version( "0.3.2" );
+        Version version = new Version( "0.3.3" );
 
         readonly WindowsHello hello = new WindowsHello( );
         readonly CancellationTokenSource closing = new CancellationTokenSource( );
@@ -53,7 +53,7 @@ namespace WindowsHelloDemo
             timer.Start( );
 
             Display( "Init ... ok" );
-            Display( $"Windows-Hello-Demo {version}, App {App.version}, WindowsHello {WindowsHello.version}, HelloSignIn {HelloSignIn.version}, SignatureCheck {SignatureCheck.version}, TestSigning {TestSigning.version}, DumpCheck {DumpCheck.version}" );
+            Display( $"Windows-Hello-Demo {version}, App {App.version}, WindowsHello {WindowsHello.version}, HelloSignIn {HelloSignIn.version}, SignatureCheck {SignatureCheck.version}, TestSigning {TestSigning.version}, TestCatalog {TestCatalog.version}, DumpCheck {DumpCheck.version}" );
 
         }   // end: public MainWindow
 
@@ -311,7 +311,29 @@ namespace WindowsHelloDemo
         }   // end: MenuSignCopy_Click
 
         /// <summary>
-        /// handler function -> chapter 3c: removes the test certificate, its key and the signed copies
+        /// handler function -> chapter 3f: builds a catalog over this program, signs it with the test certificate and checks
+        /// the files against it
+        /// </summary>
+        private async void MenuCatalog_Click( object sender, RoutedEventArgs e )
+        {
+            string? program = TestSigning.OwnProgram( );
+            if ( program == null )
+            {   // e.g. only the DLL was copied
+                Display( $"No catalog: no program file next to the program ( {AppContext.BaseDirectory} )." );
+                return;
+            }   // end: e.g. only the DLL was copied
+            await Execute( async ( ) =>
+            {
+                Display( "Building a catalog over this program and signing it with the test certificate ..." );
+                CatalogReport report = await Task.Run( ( ) => TestCatalog.BuildAndCheck( program ) );
+                foreach ( string line in TestCatalog.Describe( report ) )
+                    Display( line );
+            } );
+
+        }   // end: MenuCatalog_Click
+
+        /// <summary>
+        /// handler function -> chapter 3c: removes the test certificate, its key, the signed copies and the catalog of 3f
         /// </summary>
         private async void MenuSignDelete_Click( object sender, RoutedEventArgs e )
         {
@@ -321,6 +343,8 @@ namespace WindowsHelloDemo
                 Display( $"Test certificate: {removed} removed with its key ( {note} )." );
                 ( int copies, string copyNote ) = await Task.Run( ( ) => TestSigning.DeleteCopies( ) );
                 Display( $"Signed copies: {copies} removed ( {copyNote} )." );
+                ( int catalogFiles, string catalogNote ) = await Task.Run( ( ) => TestCatalog.Delete( ) );
+                Display( $"Catalog: {catalogFiles} files removed ( {catalogNote} )." );
             } );
 
         }   // end: MenuSignDelete_Click
