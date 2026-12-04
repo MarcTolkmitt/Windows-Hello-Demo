@@ -40,7 +40,7 @@ namespace WindowsHelloDemo
     public static class TestSigning
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.1";
+        public static readonly string version = "0.1.1";
 
         /// <summary>subject of the test certificate</summary>
         public const string Subject = "CN=Windows-Hello-Demo test certificate";
@@ -213,38 +213,9 @@ namespace WindowsHelloDemo
         /// </summary>
         static ( bool ok, string text ) RunSign( string file, string thumbprint )
         {
-            string? tool = SignatureCheck.SignToolPath( );
-            if ( tool == null )
-                return ( false, "not found: no signtool.exe in the Windows SDK for this platform" );
-            SignatureResult own = SignatureCheck.Check( tool );
-            if ( !own.Valid )
-                return ( false, "not started, its own signature is not valid: " + own.Text );
-            ProcessStartInfo start = new ProcessStartInfo( tool )
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true
-            };
-            foreach ( string argument in new[ ] { "sign", "/fd", "SHA256", "/sha1", thumbprint, "/s", "My", file } )
-                start.ArgumentList.Add( argument );
-            using Process process = Process.Start( start ) ?? throw new InvalidOperationException( "signtool did not start" );
-            Task<string> output = process.StandardOutput.ReadToEndAsync( );
-            Task<string> errors = process.StandardError.ReadToEndAsync( );
-            if ( !process.WaitForExit( 60000 ) )
-            {   // hangs: stop it and wait until it is gone
-                process.Kill( true );
-                process.WaitForExit( 5000 );
-                return ( false, "time limit of 60 s reached, stopped" );
-            }   // end: hangs: stop it and wait until it is gone
-            Task.WaitAll( output, errors );
-            string[ ] lines = ( output.Result + "\n" + errors.Result )
-                .Split( '\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries );
-            string line = lines.FirstOrDefault( l => l.StartsWith( "SignTool Error", StringComparison.OrdinalIgnoreCase ) )
-                ?? lines.FirstOrDefault( l => l.StartsWith( "Successfully signed", StringComparison.OrdinalIgnoreCase ) )
-                ?? lines.LastOrDefault( )
-                ?? "no output";
-            return ( process.ExitCode == 0, $"exit code {process.ExitCode}, {line}" );
+            SignToolAnswer answer = SignatureCheck.RunTool(
+                new[ ] { "sign", "/fd", "SHA256", "/sha1", thumbprint, "/s", "My", file }, 60, "Successfully signed" );
+            return ( answer.Started && answer.ExitCode == 0, answer.Text );
 
         }   // end: RunSign
 

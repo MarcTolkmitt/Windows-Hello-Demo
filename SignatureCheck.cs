@@ -59,14 +59,15 @@ namespace WindowsHelloDemo
     /// Embedded signature first, then the catalogs of Windows. Only reads, no user interface, no message boxes.
     /// Revocation is not checked; Windows is told to use only stored data instead of the internet
     /// ( WTD_CACHE_ONLY_URL_RETRIEVAL, not measured ).
-    /// signtool runs only from the folder of the Windows SDK and only after its own signature was found valid.
+    /// signtool runs only from the folder of the Windows SDK and only after its own signature was found valid; one way for
+    /// every call ( RunTool ): time limit, stop with children, check that it is gone.
     /// created on: 02.12.26
-    /// last edit: 02.12.26
+    /// last edit: 04.12.26
     /// </summary>
     public static class SignatureCheck
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.1.1";
+        public static readonly string version = "0.2.0";
 
         // results of WinVerifyTrust
         const int TRUST_E_NOSIGNATURE = unchecked( ( int ) 0x800B0100 );
@@ -187,39 +188,7 @@ namespace WindowsHelloDemo
                 if ( string.IsNullOrWhiteSpace( path ) )
                     return ( new SignToolAnswer( false, -1, "not started: no file given" ) );
                 string file = Path.GetFullPath( path );
-                string? tool = SignToolPath( );
-                if ( tool == null )
-                    return ( new SignToolAnswer( false, -1, "not found: no signtool.exe in the Windows SDK for this platform" ) );
-                SignatureResult own = Check( tool );
-                if ( !own.Valid )
-                    return ( new SignToolAnswer( false, -1, "not started, its own signature is not valid: " + own.Text ) );
-
-                ProcessStartInfo start = new ProcessStartInfo( tool )
-                {
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true
-                };
-                foreach ( string argument in new[ ] { "verify", "/pa", "/a", file } )
-                    start.ArgumentList.Add( argument );
-                using Process process = Process.Start( start )
-                    ?? throw new InvalidOperationException( "the process did not start" );
-                Task<string> output = process.StandardOutput.ReadToEndAsync( );
-                Task<string> errors = process.StandardError.ReadToEndAsync( );
-                if ( !process.WaitForExit( 30000 ) )
-                {   // hangs: stop it
-                    process.Kill( true );
-                    return ( new SignToolAnswer( true, -1, "time limit of 30 s reached, stopped" ) );
-                }   // end: hangs: stop it
-                Task.WaitAll( output, errors );
-                string[ ] lines = ( output.Result + "\n" + errors.Result )
-                    .Split( '\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries );
-                string line = lines.FirstOrDefault( l => l.StartsWith( "SignTool Error", StringComparison.OrdinalIgnoreCase ) )
-                    ?? lines.FirstOrDefault( l => l.StartsWith( "Successfully verified", StringComparison.OrdinalIgnoreCase ) )
-                    ?? lines.LastOrDefault( )
-                    ?? "no output";
-                return ( new SignToolAnswer( true, process.ExitCode, $"exit code {process.ExitCode}, {line}" ) );
+                return ( RunTool( new[ ] { "verify", "/pa", "/a", file }, 30, "Successfully verified" ) );
             }
             catch ( Exception error )
             {   // the demo goes on
@@ -227,6 +196,82 @@ namespace WindowsHelloDemo
             }   // end: the demo goes on
 
         }   // end: SignToolAnswer RunSignTool
+
+        /// <summary>
+        /// Starts signtool from the Windows SDK with fixed arguments, only after its own signature was found valid.
+        /// Time limits come from measurements ( 04.12.26, LAPTOP25: verify 40 - 70 ms when warm; a revocation fetch over
+        /// the network can take seconds, not measured ). After the limit signtool and its children are stopped, then it is
+        /// checked that they are really gone. The answer names the duration. Never throws.
+        /// </summary>
+        /// <param name="arguments">fixed arguments, each one goes in as one argument</param>
+        /// <param name="limitSeconds">time limit in seconds</param>
+        /// <param name="success">start of the line signtool writes on success</param>
+        internal static SignToolAnswer RunTool( IEnumerable<string> arguments, int limitSeconds, string success )
+        {
+            try
+            {
+                string? tool = SignToolPath( );
+                if ( tool == null )
+                    return ( new SignToolAnswer( false, -1, "not found: no signtool.exe in the Windows SDK for this platform" ) );
+                SignatureResult own = Check( tool );
+                if ( !own.Valid )
+                    return ( new SignToolAnswer( false, -1, "not started, its own signature is not valid: " + own.Text ) );
+                return ( RunChecked( tool, arguments, limitSeconds, success ) );
+            }
+            catch ( Exception error )
+            {   // the demo goes on
+                return ( new SignToolAnswer( false, -1, "could not run: " + error.Message ) );
+            }   // end: the demo goes on
+
+        }   // end: SignToolAnswer RunTool
+
+        /// <summary>
+        /// runs a program whose signature was already checked: time limit, stop with children, check that it is gone
+        /// </summary>
+        static SignToolAnswer RunChecked( string tool, IEnumerable<string> arguments, int limitSeconds, string success )
+        {
+            ProcessStartInfo start = new ProcessStartInfo( tool )
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            foreach ( string argument in arguments )
+                start.ArgumentList.Add( argument );
+            Stopwatch watch = Stopwatch.StartNew( );
+            using Process process = Process.Start( start )
+                ?? throw new InvalidOperationException( "the process did not start" );
+            int id = process.Id;
+            Task<string> output = process.StandardOutput.ReadToEndAsync( );
+            Task<string> errors = process.StandardError.ReadToEndAsync( );
+            if ( !process.WaitForExit( limitSeconds * 1000 ) )
+            {   // hangs: stop it with its children and wait until it is gone
+                try
+                {
+                    process.Kill( true );
+                }
+                catch ( InvalidOperationException )
+                {   // ended in the meantime
+                }   // end: ended in the meantime
+                bool gone = process.WaitForExit( 5000 );
+                return ( new SignToolAnswer( true, -1, gone
+                    ? $"time limit of {limitSeconds} s reached, stopped"
+                    : $"time limit of {limitSeconds} s reached, stop requested, still running ( pid {id} )" ) );
+            }   // end: hangs: stop it with its children and wait until it is gone
+            long milliseconds = watch.ElapsedMilliseconds;
+            if ( !Task.WaitAll( new[ ] { output, errors }, 5000 ) )
+                return ( new SignToolAnswer( true, process.ExitCode,
+                    $"exit code {process.ExitCode} after {milliseconds} ms, output not complete after 5 s ( another process holds it )" ) );
+            string[ ] lines = ( output.Result + "\n" + errors.Result )
+                .Split( '\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries );
+            string line = lines.FirstOrDefault( l => l.StartsWith( "SignTool Error", StringComparison.OrdinalIgnoreCase ) )
+                ?? lines.FirstOrDefault( l => l.StartsWith( success, StringComparison.OrdinalIgnoreCase ) )
+                ?? lines.LastOrDefault( )
+                ?? "no output";
+            return ( new SignToolAnswer( true, process.ExitCode, $"exit code {process.ExitCode} after {milliseconds} ms, {line}" ) );
+
+        }   // end: SignToolAnswer RunChecked
 
         // ---------------------------------------------     WinVerifyTrust
 
