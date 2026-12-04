@@ -32,7 +32,7 @@
             <MenuItem x:Name="menuSdk" Header="Windows S_DK">
                 <MenuItem x:Name="menuSignature" Header="3: check _signature ..." Click="MenuSignature_Click"/>
                 <MenuItem x:Name="menuSignCopy" Header="3c: sign a _copy of this program with a test certificate" Click="MenuSignCopy_Click"/>
-                <MenuItem x:Name="menuSignDelete" Header="3c: d_elete the test certificate" Click="MenuSignDelete_Click"/>
+                <MenuItem x:Name="menuSignDelete" Header="3c: d_elete the test certificate and the signed copies" Click="MenuSignDelete_Click"/>
                 <MenuItem x:Name="menuDebugger" Header="4: _debugger, look into a dump of this program" Click="MenuDebugger_Click"/>
             </MenuItem>
         </Menu>

@@ -40,7 +40,7 @@ namespace WindowsHelloDemo
     public static class TestSigning
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.1.1";
+        public static readonly string version = "0.1.2";
 
         /// <summary>subject of the test certificate</summary>
         public const string Subject = "CN=Windows-Hello-Demo test certificate";
@@ -131,6 +131,41 @@ namespace WindowsHelloDemo
             return ( removed, notes.Count == 0 ? "ok" : string.Join( "; ", notes ) );
 
         }   // end: Delete
+
+        /// <summary>
+        /// Removes the signed copies and their folder. A copy that is in use stays and is named. Never throws.
+        /// </summary>
+        /// <returns>number removed and a note</returns>
+        public static ( int removed, string note ) DeleteCopies( )
+        {
+            int removed = 0;
+            List<string> notes = new List<string>( );
+            try
+            {
+                if ( !Directory.Exists( CopyFolder ) )
+                    return ( 0, "ok" );
+                foreach ( string file in Directory.GetFiles( CopyFolder ) )
+                {   // each copy
+                    try
+                    {
+                        File.Delete( file );
+                        removed++;
+                    }
+                    catch ( Exception error ) when ( error is IOException || error is UnauthorizedAccessException )
+                    {   // in use: it stays
+                        notes.Add( "stays: " + Path.GetFileName( file ) + " ( " + error.Message + " )" );
+                    }   // end: in use: it stays
+                }   // end: each copy
+                if ( notes.Count == 0 )
+                    Directory.Delete( CopyFolder );
+            }
+            catch ( Exception error )
+            {   // say it
+                notes.Add( "error: " + error.Message );
+            }   // end: say it
+            return ( removed, notes.Count == 0 ? "ok" : string.Join( "; ", notes ) );
+
+        }   // end: DeleteCopies
 
         /// <summary>
         /// Copies the program, signs the copy with the test certificate ( created if missing ), checks it, and checks a

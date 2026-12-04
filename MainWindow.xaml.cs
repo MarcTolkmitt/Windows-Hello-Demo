@@ -29,7 +29,7 @@ namespace WindowsHelloDemo
         /// created on: 01.12.26
         /// last edit: 04.12.26
         /// </summary>
-        Version version = new Version( "0.3.0" );
+        Version version = new Version( "0.3.1" );
 
         readonly WindowsHello hello = new WindowsHello( );
         readonly CancellationTokenSource closing = new CancellationTokenSource( );
@@ -306,7 +306,7 @@ namespace WindowsHelloDemo
         }   // end: MenuSignCopy_Click
 
         /// <summary>
-        /// handler function -> chapter 3c: removes the test certificate and its key, the signed copies stay
+        /// handler function -> chapter 3c: removes the test certificate, its key and the signed copies
         /// </summary>
         private async void MenuSignDelete_Click( object sender, RoutedEventArgs e )
         {
@@ -314,6 +314,8 @@ namespace WindowsHelloDemo
             {
                 ( int removed, string note ) = await Task.Run( ( ) => TestSigning.Delete( ) );
                 Display( $"Test certificate: {removed} removed with its key ( {note} )." );
+                ( int copies, string copyNote ) = await Task.Run( ( ) => TestSigning.DeleteCopies( ) );
+                Display( $"Signed copies: {copies} removed ( {copyNote} )." );
             } );
 
         }   // end: MenuSignDelete_Click
