@@ -1,0 +1,266 @@
+/* ====================================================================
+   Copyright 2026 Marc Tolkmitt
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+==================================================================== */
+
+using System.Diagnostics;
+using System.IO;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+
+namespace WindowsHelloDemo
+{
+    /// <summary>
+    /// What signing a copy with the test certificate found.
+    /// </summary>
+    public sealed record SigningReport( bool CertificateCreated, string? Thumbprint, string? SignedCopy,
+        string SignToolText, SignatureResult? Signed, SignatureResult? Tampered, string Text );
+
+    /// <summary>
+    /// Signs a copy of a program with a self-made test certificate and checks the result.
+    /// The certificate lives in the store of the current user ( CurrentUser\My ), only for code signing, not a CA,
+    /// valid for one year; its private key cannot be exported and never exists as a file. Windows does not trust it:
+    /// the check of the signed copy must say "not trusted", a copy with one changed byte "changed after signing".
+    /// signtool signs ( fixed arguments, no time stamp ) and starts only after its own signature was found valid.
+    /// Nothing from the internet, no administrator rights, no user interface, no message boxes.
+    /// created on: 04.12.26
+    /// last edit: 04.12.26
+    /// </summary>
+    public static class TestSigning
+    {
+        /// <summary>version of the class</summary>
+        public static readonly string version = "0.1";
+
+        /// <summary>subject of the test certificate</summary>
+        public const string Subject = "CN=Windows-Hello-Demo test certificate";
+
+        /// <summary>folder of the signed copies</summary>
+        public static string CopyFolder => Path.Combine( Environment.GetFolderPath(
+            Environment.SpecialFolder.LocalApplicationData ), "Windows-Hello-Demo", "signed" );
+
+        const string codeSigning = "1.3.6.1.5.5.7.3.3";
+
+        /// <summary>
+        /// The test certificates with a private key in the store of the current user.
+        /// </summary>
+        public static List<X509Certificate2> Find( )
+        {
+            using X509Store store = new X509Store( StoreName.My, StoreLocation.CurrentUser );
+            store.Open( OpenFlags.ReadOnly );
+            return ( store.Certificates
+                .Where( c => c.Subject == Subject && c.HasPrivateKey )
+                .ToList( ) );
+
+        }   // end: List<X509Certificate2> Find
+
+        /// <summary>
+        /// Creates the test certificate in the store of the current user, the key cannot be exported.
+        /// </summary>
+        public static X509Certificate2 Create( )
+        {
+            using RSA key = RSA.Create( 3072 );
+            CertificateRequest request = new CertificateRequest( Subject, key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1 );
+            request.CertificateExtensions.Add( new X509BasicConstraintsExtension( false, false, 0, true ) );
+            request.CertificateExtensions.Add( new X509KeyUsageExtension( X509KeyUsageFlags.DigitalSignature, true ) );
+            request.CertificateExtensions.Add( new X509EnhancedKeyUsageExtension( new OidCollection { new Oid( codeSigning ) }, false ) );
+            request.CertificateExtensions.Add( new X509SubjectKeyIdentifierExtension( request.PublicKey, false ) );
+            using X509Certificate2 temporary = request.CreateSelfSigned( DateTimeOffset.UtcNow.AddMinutes( -5 ), DateTimeOffset.UtcNow.AddYears( 1 ) );
+
+            // the key of CreateSelfSigned lives only in memory: through a PFX in memory into a stored key that cannot be exported
+            byte[ ] pfx = temporary.Export( X509ContentType.Pfx );
+            try
+            {
+                X509Certificate2 stored = X509CertificateLoader.LoadPkcs12( pfx, null,
+                    X509KeyStorageFlags.PersistKeySet | X509KeyStorageFlags.UserKeySet );
+                using X509Store store = new X509Store( StoreName.My, StoreLocation.CurrentUser );
+                store.Open( OpenFlags.ReadWrite );
+                store.Add( stored );
+                return ( stored );
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory( pfx );
+            }
+
+        }   // end: X509Certificate2 Create
+
+        /// <summary>
+        /// Removes every test certificate and its private key. Never throws.
+        /// </summary>
+        /// <returns>number removed and a note</returns>
+        public static ( int removed, string note ) Delete( )
+        {
+            int removed = 0;
+            List<string> notes = new List<string>( );
+            try
+            {
+                using X509Store store = new X509Store( StoreName.My, StoreLocation.CurrentUser );
+                store.Open( OpenFlags.ReadWrite );
+                foreach ( X509Certificate2 certificate in store.Certificates.Where( c => c.Subject == Subject ).ToList( ) )
+                {   // certificate and key
+                    using RSA? key = certificate.GetRSAPrivateKey( );
+                    store.Remove( certificate );
+                    removed++;
+                    if ( key is RSACng cng )
+                        cng.Key.Delete( );
+                    else if ( key is RSACryptoServiceProvider csp )
+                    {
+                        csp.PersistKeyInCsp = false;
+                        csp.Clear( );
+                    }
+                    else if ( key != null )
+                        notes.Add( "key of an unknown kind not deleted: " + key.GetType( ).Name );
+                    certificate.Dispose( );
+                }   // end: certificate and key
+            }
+            catch ( Exception error )
+            {   // say it
+                notes.Add( "error: " + error.Message );
+            }   // end: say it
+            return ( removed, notes.Count == 0 ? "ok" : string.Join( "; ", notes ) );
+
+        }   // end: Delete
+
+        /// <summary>
+        /// Copies the program, signs the copy with the test certificate ( created if missing ), checks it, and checks a
+        /// second copy with one changed byte. Never throws.
+        /// </summary>
+        /// <param name="source">program to copy, e.g. this program</param>
+        public static SigningReport SignCopy( string source )
+        {
+            bool created = false;
+            string? thumbprint = null;
+            string? copy = null;
+            string toolText = "not started";
+            SignatureResult? signed = null;
+            SignatureResult? tampered = null;
+            List<string> notes = new List<string>( );
+            try
+            {
+                List<X509Certificate2> found = Find( );
+                X509Certificate2 certificate;
+                if ( found.Count > 0 )
+                    certificate = found[ 0 ];
+                else
+                {   // first time
+                    certificate = Create( );
+                    created = true;
+                }   // end: first time
+                thumbprint = certificate.Thumbprint;
+                foreach ( X509Certificate2 c in found )
+                    c.Dispose( );
+                if ( created )
+                    certificate.Dispose( );
+
+                Directory.CreateDirectory( CopyFolder );
+                string name = Path.GetFileNameWithoutExtension( source );
+                copy = Path.Combine( CopyFolder, name + "-signed" + Path.GetExtension( source ) );
+                File.Copy( source, copy, true );
+                ( bool ok, string text ) = RunSign( copy, thumbprint );
+                toolText = text;
+                if ( !ok )
+                    notes.Add( "not signed" );
+                else
+                {   // check the copy and a changed copy
+                    signed = SignatureCheck.Check( copy );
+                    string changed = Path.Combine( CopyFolder, name + "-signed-changed" + Path.GetExtension( source ) );
+                    File.Copy( copy, changed, true );
+                    ChangeOneByte( changed );
+                    tampered = SignatureCheck.Check( changed );
+                    File.Delete( changed );
+                }   // end: check the copy and a changed copy
+            }
+            catch ( Exception error )
+            {   // the demo goes on
+                notes.Add( "error: " + error.Message );
+            }   // end: the demo goes on
+            return ( new SigningReport( created, thumbprint, copy, toolText, signed, tampered,
+                notes.Count == 0 ? "ok" : string.Join( "; ", notes ) ) );
+
+        }   // end: SigningReport SignCopy
+
+        /// <summary>
+        /// The report as lines for the display.
+        /// </summary>
+        public static IEnumerable<string> Describe( SigningReport report )
+        {
+            yield return ( report.Thumbprint == null
+                ? $"Test certificate: none ( {report.Text} )."
+                : $"Test certificate '{Subject}' in CurrentUser\\My, {( report.CertificateCreated ? "created now" : "already there" )}, thumbprint {report.Thumbprint}." );
+            yield return ( "signtool sign: " + report.SignToolText );
+            if ( report.Signed != null && report.SignedCopy != null )
+                yield return ( SignatureCheck.Describe( report.SignedCopy, report.Signed ) );
+            if ( report.Tampered != null )
+                yield return ( $"The same copy with one changed byte: {report.Tampered.Text}." );
+            if ( report.Text != "ok" )
+                yield return ( report.Text + "." );
+
+        }   // end: IEnumerable<string> Describe
+
+        /// <summary>
+        /// signtool sign with fixed arguments: SHA256, certificate by thumbprint from CurrentUser\My, no time stamp
+        /// </summary>
+        static ( bool ok, string text ) RunSign( string file, string thumbprint )
+        {
+            string? tool = SignatureCheck.SignToolPath( );
+            if ( tool == null )
+                return ( false, "not found: no signtool.exe in the Windows SDK for this platform" );
+            SignatureResult own = SignatureCheck.Check( tool );
+            if ( !own.Valid )
+                return ( false, "not started, its own signature is not valid: " + own.Text );
+            ProcessStartInfo start = new ProcessStartInfo( tool )
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            foreach ( string argument in new[ ] { "sign", "/fd", "SHA256", "/sha1", thumbprint, "/s", "My", file } )
+                start.ArgumentList.Add( argument );
+            using Process process = Process.Start( start ) ?? throw new InvalidOperationException( "signtool did not start" );
+            Task<string> output = process.StandardOutput.ReadToEndAsync( );
+            Task<string> errors = process.StandardError.ReadToEndAsync( );
+            if ( !process.WaitForExit( 60000 ) )
+            {   // hangs: stop it and wait until it is gone
+                process.Kill( true );
+                process.WaitForExit( 5000 );
+                return ( false, "time limit of 60 s reached, stopped" );
+            }   // end: hangs: stop it and wait until it is gone
+            Task.WaitAll( output, errors );
+            string[ ] lines = ( output.Result + "\n" + errors.Result )
+                .Split( '\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries );
+            string line = lines.FirstOrDefault( l => l.StartsWith( "SignTool Error", StringComparison.OrdinalIgnoreCase ) )
+                ?? lines.FirstOrDefault( l => l.StartsWith( "Successfully signed", StringComparison.OrdinalIgnoreCase ) )
+                ?? lines.LastOrDefault( )
+                ?? "no output";
+            return ( process.ExitCode == 0, $"exit code {process.ExitCode}, {line}" );
+
+        }   // end: RunSign
+
+        /// <summary>
+        /// changes one byte in the first quarter of the file, far away from the signature at its end
+        /// </summary>
+        static void ChangeOneByte( string file )
+        {
+            using FileStream stream = new FileStream( file, FileMode.Open, FileAccess.ReadWrite, FileShare.None );
+            long position = stream.Length / 4;
+            stream.Position = position;
+            int value = stream.ReadByte( );
+            stream.Position = position;
+            stream.WriteByte( ( byte ) ( value ^ 0xFF ) );
+
+        }   // end: void ChangeOneByte
+
+    }   // end: TestSigning
+}   // end: namespace WindowsHelloDemo

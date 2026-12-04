@@ -27,9 +27,9 @@ namespace WindowsHelloDemo
     {
         /// <summary>
         /// created on: 01.12.26
-        /// last edit: 02.12.26
+        /// last edit: 04.12.26
         /// </summary>
-        Version version = new Version( "0.2.1" );
+        Version version = new Version( "0.3.0" );
 
         readonly WindowsHello hello = new WindowsHello( );
         readonly CancellationTokenSource closing = new CancellationTokenSource( );
@@ -53,7 +53,7 @@ namespace WindowsHelloDemo
             timer.Start( );
 
             Display( "Init ... ok" );
-            Display( $"Windows-Hello-Demo {version}, App {App.version}, WindowsHello {WindowsHello.version}, HelloSignIn {HelloSignIn.version}, SignatureCheck {SignatureCheck.version}, DumpCheck {DumpCheck.version}" );
+            Display( $"Windows-Hello-Demo {version}, App {App.version}, WindowsHello {WindowsHello.version}, HelloSignIn {HelloSignIn.version}, SignatureCheck {SignatureCheck.version}, TestSigning {TestSigning.version}, DumpCheck {DumpCheck.version}" );
 
         }   // end: public MainWindow
 
@@ -288,6 +288,35 @@ namespace WindowsHelloDemo
             } );
 
         }   // end: MenuSignature_Click
+
+        /// <summary>
+        /// handler function -> chapter 3c: signs a copy of this program with the test certificate and checks it
+        /// </summary>
+        private async void MenuSignCopy_Click( object sender, RoutedEventArgs e )
+        {
+            string program = Environment.ProcessPath ?? "";
+            await Execute( async ( ) =>
+            {
+                Display( "Signing a copy of this program with the test certificate ..." );
+                SigningReport report = await Task.Run( ( ) => TestSigning.SignCopy( program ) );
+                foreach ( string line in TestSigning.Describe( report ) )
+                    Display( line );
+            } );
+
+        }   // end: MenuSignCopy_Click
+
+        /// <summary>
+        /// handler function -> chapter 3c: removes the test certificate and its key, the signed copies stay
+        /// </summary>
+        private async void MenuSignDelete_Click( object sender, RoutedEventArgs e )
+        {
+            await Execute( async ( ) =>
+            {
+                ( int removed, string note ) = await Task.Run( ( ) => TestSigning.Delete( ) );
+                Display( $"Test certificate: {removed} removed with its key ( {note} )." );
+            } );
+
+        }   // end: MenuSignDelete_Click
 
         /// <summary>
         /// handler function -> chapter 4: dump of this program, cdb and ClrMD look into it, the dump is deleted
