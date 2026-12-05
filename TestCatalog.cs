@@ -20,10 +20,12 @@ using System.Text;
 namespace WindowsHelloDemo
 {
     /// <summary>
-    /// What building, signing and checking the catalog found.
+    /// What building, signing and checking the catalog found. CertificateCreated and Thumbprint name the test certificate
+    /// of chapter 3c, as SigningReport does ( null: not reached ).
     /// </summary>
     public sealed record CatalogReport( string? Catalog, string MakeCatText, string SignToolText,
-        SignatureResult? CatalogSignature, List<( string Name, SignatureResult Result )> Members, string Text );
+        SignatureResult? CatalogSignature, List<( string Name, SignatureResult Result )> Members, string Text,
+        bool CertificateCreated = false, string? Thumbprint = null );
 
     /// <summary>
     /// Chapter 3f: a catalog for this program. A catalog ( .cat ) is a signed list of hashes; the files in it carry no
@@ -33,12 +35,12 @@ namespace WindowsHelloDemo
     /// Windows does not trust the test certificate: a listed file must say "not trusted", a changed copy and a file that is
     /// not in it "not listed". No administrator rights, no user interface, no message boxes.
     /// created on: 04.12.26
-    /// last edit: 04.12.26
+    /// last edit: 05.12.26
     /// </summary>
     public static class TestCatalog
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.1";
+        public static readonly string version = "0.2.0";
 
         /// <summary>folder of the catalog</summary>
         public static string CatalogFolder => Path.Combine( Environment.GetFolderPath(
@@ -58,6 +60,8 @@ namespace WindowsHelloDemo
             string makeText = "not started";
             string signText = "not started";
             SignatureResult? catalogSignature = null;
+            bool created = false;
+            string? thumbprint = null;
             List<( string, SignatureResult )> members = new List<( string, SignatureResult )>( );
             List<string> notes = new List<string>( );
             try
@@ -94,7 +98,7 @@ namespace WindowsHelloDemo
                     return ( new CatalogReport( null, makeText, signText, null, members, string.Join( "; ", notes ) ) );
                 }   // end: nothing to sign
 
-                string thumbprint = TestSigning.Thumbprint( out _ );
+                thumbprint = TestSigning.Thumbprint( out created );
                 ( bool ok, string text ) = TestSigning.RunSign( catalog, thumbprint );
                 signText = text;
                 if ( !ok )
@@ -117,7 +121,7 @@ namespace WindowsHelloDemo
                 notes.Add( "error: " + error.Message );
             }   // end: the demo goes on
             return ( new CatalogReport( catalog, makeText, signText, catalogSignature, members,
-                notes.Count == 0 ? "ok" : string.Join( "; ", notes ) ) );
+                notes.Count == 0 ? "ok" : string.Join( "; ", notes ), created, thumbprint ) );
 
         }   // end: CatalogReport BuildAndCheck
 
@@ -127,6 +131,8 @@ namespace WindowsHelloDemo
         public static IEnumerable<string> Describe( CatalogReport report )
         {
             yield return ( "makecat: " + report.MakeCatText );
+            if ( report.Thumbprint != null )
+                yield return ( $"Test certificate '{TestSigning.Subject}' in CurrentUser\\My, {( report.CertificateCreated ? "created now" : "already there" )}, thumbprint {report.Thumbprint}." );
             yield return ( "signtool sign: " + report.SignToolText );
             if ( report.Catalog != null && report.CatalogSignature != null )
                 yield return ( SignatureCheck.Describe( report.Catalog, report.CatalogSignature ) );
