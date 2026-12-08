@@ -372,13 +372,21 @@ First a snapshot of the process, then the dump is written from the snapshot. Wri
 
 ```c#
             foreach ( string argument in new[ ] { "-sins", "-z", dump,
-                "-y", AppContext.BaseDirectory,
+                "-y", symbols,
                 "-i", images,
-                "-c", "~*k 40; q" } )
+                "-c", symbolServer ? "!sym noisy; ~*k 40; q" : "~*k 40; q" } )
                 start.ArgumentList.Add( argument );
 ```
 
 `cdb` gets fixed commands: the stacks of all threads, then quit. Only installed release software is used, nothing from the internet: the program files come from `System32` and the .NET folder ( `-i` ), the symbols only from the folder of this program ( `-y` ), and the variables for symbol paths are ignored ( `-sins` ). `cdb` starts only when its own signature is valid ( chapter 3 ).
+
+**Update 08.12.26 ( R12b ):** the paragraph above holds for the first item. The code shows the arguments since 'DumpCheck' 0.2.1: with the second item, 'Look into a dump with the Microsoft symbol server', `-y` gets `srv*<cache>*https://msdl.microsoft.com/download/symbols` behind the folder of this program, and `!sym noisy` makes `cdb` name the addresses it asks.
+
+```c#
+            ( string name, string path )? choice = CdbChoice( CdbCandidates( ) );
+```
+
+`cdb` now comes from the WinDbg package of Microsoft when this user has it ( found with `PackageManager.FindPackagesForUser`, then `<install folder>\amd64\cdb.exe`, not the short link in `WindowsApps` ), otherwise from the Windows SDK. The WinDbg one is newer ( 10.0.29708 against 10.0.26100 here ) and names the C# methods of a thread even without any symbol file ( measured: `SymbolTest!SymbolTest.Program.Main` where the SDK one shows only `System_Private_CoreLib+0x…` ). Both start only with a valid signature; the report names which one ran and its version.
 
 ```c#
             using DataTarget target = DataTarget.LoadDump( dump );
@@ -399,19 +407,21 @@ A dump that an earlier run left behind ( the program ended during the look ) is 
 
 **Limits:** the dump holds the whole memory of the program; it is written to `%LOCALAPPDATA%\Windows-Hello-Demo\dumps` and deleted at once, but needs about 0.5 GB for a short time. Without the symbol server of Microsoft, `cdb` names functions of Windows only roughly ( the nearest exported name plus an offset, which is often a different function ) and C# methods not at all. Why no symbol server: during a test the security program Avira blocked one storage address on Azure, to which the symbol server had redirected, as malware ( from its own log ); the symbol server itself was not blocked. Since then the demo stays with installed software. Two demos started at the same time can remove each other's dump in a short moment between writing and looking. ClrMD brings 10 more libraries of Microsoft into the program folder ( list below ).
 
+**Update 08.12.26 ( R12b ):** the symbol server is now an item of its own; the first item stays as before, without the internet. The second item keeps what it fetched in `%LOCALAPPDATA%\Windows-Hello-Demo\symbols`, and shows how long `cdb` ran, the files and MB in that cache before and after, and the hosts `cdb` named. The third item, 'Delete the symbol cache', removes that folder and says how much it held. The symbol files ( PDB ) are not signed: they are trusted only through the TLS connection and the GUID and age that the signed program file names; the report says so. Measured on this computer with an empty cache: `cdb` ran 86 to 138 s ( four runs, two of them by an earlier test program ) and fetched 8 files of 76 to 157 MB, depending on the modules in the dump; the next two looks of the last test took about 1 s from the cache, without a connection. In the run before, the second look still fetched 2 more files ( 157 MB in all ); why the first one had not fetched them was not found. During these runs the security program showed no new message in its log.
+
 ## Classes and requirements
 
 - 'WindowsHello' 0.1.2: asks Windows Hello, no user interface of its own, one question at a time.
 - 'HelloSignIn' 0.1.4: the three variants.
 - 'SignatureCheck' 0.3.4: checks signatures with WinVerifyTrust, from stored data only or online with revocation ( 3b, says per certificate what Windows reports ), also against one given catalog, names a second answer for the same file ( catalog and own signature ), runs the tools of the Windows SDK with a time limit; no user interface of its own.
 - 'TestSigning' 0.2.0: the test certificate of chapter 3c, signs a copy of the program, with a time stamp in 3e; no user interface of its own.
-- 'TestAuthority' 0.1.1: the test CA of chapter 3d, trusted for a moment and logged, its revocation list, the six copies; no user interface of its own.
+- 'TestAuthority' 0.1.2: the test CA of chapter 3d, trusted for a moment and logged, its revocation list, the six copies; closed while Windows still asks to trust the CA, it checks nothing after 'Yes' and removes the trust at once; no user interface of its own.
 - 'TestCatalog' 0.3.1: the catalog of chapter 3f; no user interface of its own.
-- 'DumpCheck' 0.2.0: dump of this program from a snapshot, `cdb` and ClrMD look into it, the dump is deleted, an old dump of an earlier run as well; no user interface of its own.
-- 'MainWindow' 0.4.3 and 'App' 0.1: the demo, one menu for every chapter. All versions are shown at the start; closing waits for 3d.
-- Package number 0.5.8 ( `Version` in the project file ). Every source file carries its own number in its head, also the XAML and project files.
+- 'DumpCheck' 0.2.1: dump of this program from a snapshot, `cdb` ( WinDbg first, else the Windows SDK ) and ClrMD look into it, with the symbol server of Microsoft only on request, the dump is deleted, an old dump of an earlier run as well; deletes the symbol cache; no user interface of its own.
+- 'MainWindow' 0.4.4 and 'App' 0.1: the demo, one menu for every chapter. All versions are shown at the start; closing waits for 3d.
+- Package number 0.5.9 ( `Version` in the project file ). Every source file carries its own number in its head, also the XAML and project files.
 - .NET 11, `net11.0-windows10.0.26100.0` ( release 11.0.0 ). The Windows part comes from the package `Microsoft.Windows.SDK.NET.Ref`, which the .NET SDK fetches by itself.
-- Chapters 3 and 4 need the Windows SDK ( `signtool`, `makecat`, `cdb` ); without it they say so.
+- Chapters 3 and 4 need the Windows SDK ( `signtool`, `makecat`, `cdb` ); without it they say so. Chapter 4 takes `cdb` from WinDbg ( package of Microsoft ) instead, when it is installed.
 - Package `Microsoft.Diagnostics.Runtime` 4.2.751201 ( release, signed by Microsoft and nuget.org ). With .NET 11 it puts these libraries into the program folder ( 3.3 MB together with ClrMD, counted in the built folder ): Azure.Core, Azure.Identity, Microsoft.Bcl.AsyncInterfaces, Microsoft.Diagnostics.NETCore.Client, Microsoft.Identity.Client, Microsoft.Identity.Client.Extensions.Msal, Microsoft.IdentityModel.Abstractions, Microsoft.Security.AntiSSRF, System.ClientModel, System.Memory.Data. Only release versions are used.
 - License: Apache 2.0, file `LICENSE`.
 
@@ -499,5 +509,9 @@ State 08.12.2026 ( chapter 4 ), same computer, without administrator rights, as 
 |`cdb` and ClrMD agree on the top of the writing thread: ClrMD shows `PssCaptureSnapshot`, the first frame of `cdb` lies in `ntdll`|test program|as expected|
 |time limits of 1 ms to 5 s while `cdb` reads the dump: dump deleted, no `cdb` left|test program, six runs|deleted every time, no `cdb` left; `cdb` showed 1 to 4 lines for the same call|
 |one menu for every chapter, with its number and in order; chapter 3 holds the four signature items and not the debugger; while the dump runs all chapter menus are disabled, afterwards enabled again; the demo ends when closed|UI automation in the real demo, two runs; the same test against the version before must fail there|as expected; the version before shows 'File, Hello sign-in, Windows Hello, Windows SDK'|
+|choice of `cdb` ( R12b ): WinDbg first; without it, or with its path missing, the one of the Windows SDK; with no candidate none|test program, the list of candidates given by the test|as expected|
+|without the symbol server: `cdb` of WinDbg, its version named, no connection of `cdb` or the program, no symbol cache|test program watching the TCP connections ( every 5 ms )|as expected, 0 connections|
+|with the symbol server, cache empty: the cache grows, `cdb` names only `msdl.microsoft.com`, all connections on port 443, the report says 'not signed'; then two more looks; delete removes all files, a second delete finds none|test program watching the TCP connections; the security program's log counted before and after|first look 22 connections, 8 files, 157 MB; the next two from the cache in about 1 s, 0 connections; deleted; no new message. In the run before the second look fetched 2 more files ( cause not found )|
+|chapter 4 has three items, all enabled again after a look; the report names the WinDbg `cdb` and 'without the symbol server'; 'Delete the symbol cache' in the menu reports its result|UI automation in the real demo; the same test against the version before must fail there|as expected; the version before fails at the missing items|
 
-Not tested: closing the program while Hello asks, a refused finger up to the end, the PIN instead of the finger, a computer without Hello. Chapter 3: 3b without the internet, a computer without the Windows SDK, another computer. **Update 08.12.26 ( R11 ):** revoked and expired ( also with a time stamp ) are now tested with 3d; not tested: the program killed while the CA is trusted, other Authenticode settings ( the cause above is an assumption ), a 32-bit process; Windows shut down while 3d runs. **Update 08.12.26 ( R12 ):** also not tested: logging off while 3d runs; in both cases the window probably cannot wait for the removal, so the CA would stay until the next start of 3d ( assumption ). Not tested either: closing the window while the question of Windows to trust the CA is still open ( measured: that question does not lock the window of the demo ); removing the CA left after 'No' through the menu ( 3d or Delete; only the code they call was tested, R11b ); a version that removes the CA despite 'No', to show that the test would notice. Chapter 4: a computer without the debugging tools, a dump while Windows Hello asks, very little free disk space, other processor types ( only x64 ).
+Not tested: closing the program while Hello asks, a refused finger up to the end, the PIN instead of the finger, a computer without Hello. Chapter 3: 3b without the internet, a computer without the Windows SDK, another computer. **Update 08.12.26 ( R11 ):** revoked and expired ( also with a time stamp ) are now tested with 3d; not tested: the program killed while the CA is trusted, other Authenticode settings ( the cause above is an assumption ), a 32-bit process; Windows shut down while 3d runs. **Update 08.12.26 ( R12 ):** also not tested: logging off while 3d runs; in both cases the window probably cannot wait for the removal, so the CA would stay until the next start of 3d ( assumption ). Not tested either: closing the window while the question of Windows to trust the CA is still open ( measured: that question does not lock the window of the demo ); removing the CA left after 'No' through the menu ( 3d or Delete; only the code they call was tested, R11b ); a version that removes the CA despite 'No', to show that the test would notice. Chapter 4: a computer without the debugging tools, a dump while Windows Hello asks, very little free disk space, other processor types ( only x64 ). **Update 08.12.26 ( R12b ):** since 'TestAuthority' 0.1.2 the demo checks nothing after 'Yes' when it was closed while the question of Windows was open, and removes the trust at once; this is not yet tested with the finger. Chapter 4 not tested: the symbol server item clicked in the real demo ( only through the test program ), the symbol server without the internet or behind a proxy, a computer with WinDbg but without the Windows SDK, the package of WinDbg for another user only.
