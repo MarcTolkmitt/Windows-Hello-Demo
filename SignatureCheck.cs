@@ -62,13 +62,15 @@ namespace WindowsHelloDemo
     /// signtool runs only from the folder of the Windows SDK and only after its own signature was found valid; one way for
     /// every call ( RunTool ): time limit, stop with children, check that it is gone.
     /// CheckInCatalog checks a file against one given catalog file ( chapter 3f ), not against the catalogs of Windows.
+    /// A file that carries a signature which does not match its content ( e.g. a changed catalog ) is "NOT valid", in Check
+    /// as in CheckInCatalog, although WinVerifyTrust answers "no signature" for it.
     /// created on: 02.12.26
-    /// last edit: 04.12.26
+    /// last edit: 08.12.26
     /// </summary>
     public static class SignatureCheck
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.2.1";
+        public static readonly string version = "0.3.0";
 
         // results of WinVerifyTrust
         const int TRUST_E_NOSIGNATURE = unchecked( ( int ) 0x800B0100 );
@@ -129,6 +131,11 @@ namespace WindowsHelloDemo
                 int? catalogCode = VerifyCatalog( file, out SignerData catalogSigner );
                 if ( catalogCode != null )
                     return ( Result( catalogCode.Value, true, catalogSigner ) );
+                // WinVerifyTrust says "no signature" also for a catalog whose signature does not match its content
+                // ( measured 04.12.26, F6 ): a signer in the file tells the two apart, as in CheckInCatalog
+                if ( code == TRUST_E_NOSIGNATURE && HasSigner( file ) )
+                    return ( new SignatureResult( SignatureState.Tampered, "NOT valid, the file carries a signature that does not match its content",
+                        false, null, null, 0, null, code ) );
                 return ( new SignatureResult( SignatureState.NotSigned, code == TRUST_E_NOSIGNATURE
                     ? "not signed: no signature in the file and no catalog of Windows lists it"
                     : "not signed: this kind of file cannot carry a signature and no catalog of Windows lists it",
@@ -218,12 +225,16 @@ namespace WindowsHelloDemo
         }   // end: SignatureResult CheckInCatalog
 
         /// <summary>
-        /// true if the file is a signed message ( PKCS #7 ) with at least one signer, whether the signature is valid or not
+        /// true if the file is a signed message ( PKCS #7 ) with at least one signer, whether the signature is valid or not.
+        /// Only a file that begins like one ( ASN.1 sequence, 0x30 ) is read as a whole; a program file ( "MZ" ) is not.
         /// </summary>
         static bool HasSigner( string file )
         {
             try
             {
+                using ( FileStream start = new FileStream( file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete ) )
+                    if ( start.ReadByte( ) != 0x30 )
+                        return ( false );
                 System.Security.Cryptography.Pkcs.SignedCms message = new System.Security.Cryptography.Pkcs.SignedCms( );
                 message.Decode( File.ReadAllBytes( file ) );
                 return ( message.SignerInfos.Count > 0 );

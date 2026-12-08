@@ -129,6 +129,8 @@ The embedded signature comes first. Only without one the catalogs of Windows are
 
 WinVerifyTrust is the function of Windows that signtool uses as well. No dialog, no check for revoked certificates, and Windows is told to use only what it has already stored instead of fetching from the internet ( `WTD_CACHE_ONLY_URL_RETRIEVAL`; not measured ).
 
+**Update 08.12.26:** signtool itself does go to the internet. The firewall of the security program recorded a connection of `signtool.exe` during a check ( 02.12.2026 ), and Windows stored two answers of an OCSP server ( revocation status of a certificate ) at the time a file with an embedded signature of another publisher was checked. Which of the two, the demo or signtool, fetched them is not known; for the own check of the demo alone it was not measured.
+
 ```c#
             SignatureResult own = Check( tool );
             if ( !own.Valid )
@@ -138,6 +140,58 @@ WinVerifyTrust is the function of Windows that signtool uses as well. No dialog,
 signtool is taken only from the folder of the Windows SDK ( `KitsRoot10` in the registry ) and starts only when its own signature is valid. The file goes in as one argument, never as part of a command line.
 
 **Limits:** revoked certificates are not recognised. A changed copy of a file that only a catalog knows shows 'not signed', not 'changed': its hash is in no catalog any more, so changed and never signed look the same. Times are shown in local time; signtool shows the time stamp of a summer date one hour earlier ( it seems to use today's offset ). Without the Windows SDK only the own check runs.
+
+```c#
+                if ( code == TRUST_E_NOSIGNATURE && HasSigner( file ) )
+                    return ( new SignatureResult( SignatureState.Tampered, "NOT valid, the file carries a signature that does not match its content",
+                        false, null, null, 0, null, code ) );
+```
+
+**Update 08.12.26:** for a file whose signature does not match its content, for example a catalog with one changed byte in its signature, WinVerifyTrust answers 'no signature' ( `0x800B0100` ), the same as for a file that was never signed. The demo looks into the file itself: if it is a signed message with a signer, it says 'NOT valid' instead of 'not signed'. Only files that begin like a signed message are read for this, a program file is not.
+
+### 3c. Sign a copy with a test certificate
+
+The item '3c: sign a copy of this program with a test certificate' makes a certificate of its own and signs a copy of the program with it. Windows does not trust such a certificate, so the copy must show 'not trusted'; a copy of the copy with one changed byte must show 'changed after signing'.
+
+```c#
+            using RSA key = RSA.Create( 3072 );
+            CertificateRequest request = new CertificateRequest( Subject, key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1 );
+            request.CertificateExtensions.Add( new X509BasicConstraintsExtension( false, false, 0, true ) );
+            request.CertificateExtensions.Add( new X509KeyUsageExtension( X509KeyUsageFlags.DigitalSignature, true ) );
+            request.CertificateExtensions.Add( new X509EnhancedKeyUsageExtension( new OidCollection { new Oid( codeSigning ) }, false ) );
+```
+
+The certificate is only for signing code, it is not a certification authority, and it is valid for one year. It lives in the store of the current user ( `CurrentUser\My` ); its private key cannot be exported and never exists as a file.
+
+```c#
+                new[ ] { "sign", "/fd", "SHA256", "/sha1", thumbprint, "/s", "My", file }, 60, "Successfully signed" );
+```
+
+signtool signs with fixed arguments: SHA256, the certificate chosen by its thumbprint, no time stamp. The signed copy goes to `%LOCALAPPDATA%\Windows-Hello-Demo\signed`; the program itself stays unchanged. Started as `dotnet Windows-Hello-Demo.dll` the demo still signs its own program file, not `dotnet.exe`.
+
+The item '3c: delete the test certificate, the signed copies and the catalog' removes the certificate together with its key, the signed copies and the catalog of 3f.
+
+**Limits:** the signature is trusted on no computer, also not on this one; trust from others needs a public certificate, which costs money every year. Whether `signtool sign` goes to the internet was not measured ( the certificate names no address to fetch from, and no time stamp is asked for ).
+
+### 3f. Catalog
+
+The item '3f: catalog for this program, signed with the test certificate' builds a catalog over the program file and its DLL. A catalog ( `.cat` ) is a signed list of hashes; the files in it carry no signature themselves. Windows signs most of its own files this way.
+
+```c#
+                SignToolAnswer make = SignatureCheck.RunTool( new[ ] { "-v", definition }, 30, "Succeeded", "makecat.exe", CatalogFolder );
+```
+
+`makecat` from the Windows SDK builds the catalog from a definition ( `.cdf`, SHA256 ). It reads only ASCII and drops every other letter, so the files go in as copies with plain names and the definition contains no paths. The catalog is then signed with the test certificate of 3c and every file is checked against exactly this catalog:
+
+|File|The program shows|
+|-|-|
+|the program and its DLL|not trusted ( listed, signed by the test certificate )|
+|a copy of the program with one changed byte|not listed in this catalog|
+|the definition ( `.cdf` )|not listed in this catalog|
+
+The catalog is not installed in Windows ( that needs administrator rights ), it stays in `%LOCALAPPDATA%\Windows-Hello-Demo\catalog`. The program shows whether the test certificate was made now or was already there, with its thumbprint.
+
+**Limits:** `makecat` writes a catalog even when it fails, so an old catalog is deleted first. If copying a file fails, the copies made until then are removed again; a copy that is in use stays and is named, and the delete item of 3c removes it later. Measured without administrator rights.
 
 ## 4. Debugger ( Debugger )
 
@@ -192,11 +246,14 @@ The program shows the size of the dump and whether it was deleted, the native st
 
 - 'WindowsHello' 0.1.2: asks Windows Hello, no user interface of its own, one question at a time.
 - 'HelloSignIn' 0.1.4: the three variants.
-- 'SignatureCheck' 0.1.1: checks signatures with WinVerifyTrust, runs signtool for comparison; no user interface of its own.
+- 'SignatureCheck' 0.3.0: checks signatures with WinVerifyTrust, also against one given catalog, runs the tools of the Windows SDK with a time limit; no user interface of its own.
+- 'TestSigning' 0.1.4: the test certificate of chapter 3c, signs a copy of the program; no user interface of its own.
+- 'TestCatalog' 0.3.0: the catalog of chapter 3f; no user interface of its own.
 - 'DumpCheck' 0.1.3: dump of this program from a snapshot, `cdb` and ClrMD look into it, the dump is deleted; no user interface of its own.
-- 'MainWindow' 0.2.1 and 'App' 0.1: the demo. All versions are shown at the start.
+- 'MainWindow' 0.3.3 and 'App' 0.1: the demo. All versions are shown at the start.
+- Package number 0.5.0 ( `Version` in the project file ). Every source file carries its own number in its head, also the XAML and project files.
 - .NET 11, `net11.0-windows10.0.26100.0` ( release 11.0.0 ). The Windows part comes from the package `Microsoft.Windows.SDK.NET.Ref`, which the .NET SDK fetches by itself.
-- Chapters 3 and 4 need the Windows SDK ( `signtool`, `cdb` ); without it they say so.
+- Chapters 3 and 4 need the Windows SDK ( `signtool`, `makecat`, `cdb` ); without it they say so.
 - Package `Microsoft.Diagnostics.Runtime` 4.2.751201 ( release, signed by Microsoft and nuget.org ). With .NET 11 it puts these libraries into the program folder ( 3.3 MB together with ClrMD, counted in the built folder ): Azure.Core, Azure.Identity, Microsoft.Bcl.AsyncInterfaces, Microsoft.Diagnostics.NETCore.Client, Microsoft.Identity.Client, Microsoft.Identity.Client.Extensions.Msal, Microsoft.IdentityModel.Abstractions, Microsoft.Security.AntiSSRF, System.ClientModel, System.Memory.Data. Only release versions are used.
 - License: Apache 2.0, file `LICENSE`.
 
@@ -236,4 +293,19 @@ State 01.12.2026 ( chapters 1 and 2, .NET 10 ) and 02.12.2026 ( chapters 3 and 4
 |no dump left behind ( with a check that a left file would be found )|test program|none left|
 |the menu item in the real demo|UI automation, text read from the window|dump 467 MB, deleted, 35 threads, ClrMD shows `App.Main` on the user interface thread, menu enabled again|
 
-Not tested: closing the program while Hello asks, a refused finger up to the end, the PIN instead of the finger, a computer without Hello. Chapter 3: cancelling the file dialog, revoked or expired certificates, a computer without the Windows SDK, whether signtool asks the internet. Chapter 4: a computer without the debugging tools, a dump while Windows Hello asks, very little free disk space, other processor types ( only x64 ).
+State 04.12.2026 to 08.12.2026 ( chapters 3c and 3f ), same computer, without administrator rights where noted.
+
+|What it checks and why|How|Result|
+|-|-|-|
+|3c: the signed copy must show 'not trusted', a copy with one changed byte 'changed after signing', the key must not be exportable, a second run must not make a second certificate, deleting removes certificate and key|test program, checked also against the file itself|as expected|
+|3c: signtool stopped by a time limit must be gone afterwards|test program, a long-running program with a limit of 1 s|stopped after about 1 s, nothing left|
+|3c: started as `dotnet Windows-Hello-Demo.dll` the demo must sign its own program, not `dotnet.exe`|UI automation|own program signed|
+|3f: program and DLL listed and 'not trusted', changed copy and definition 'not listed', the catalog checked independently ( signer, no time stamp ) and with `signtool verify /pa /c`|test program|as expected|
+|3f: unsigned catalog, catalog without the program, catalog with a changed hash entry, missing, locked file, path with umlauts and spaces|test program|as expected, clear message|
+|3f and 3a: a catalog with one changed byte in its signature must show 'NOT valid', not 'not signed'; a catalog without a signer, the unsigned demo and a file that only begins like a signed message must stay 'not signed'|test program; the same test against the version before must fail there|as expected; the version before fails exactly there|
+|3f: copying fails half-way ( second copy locked ): no copy may stay behind; without the lock everything as usual|test program; the same test against the version before must fail there|as expected; the version before leaves the first copy behind|
+|3f: the report names the test certificate, 'created now' on the first run, 'already there' on the second|test program and UI automation|as expected|
+|3f, with the parts of 3c it uses ( make the certificate, sign, delete ), without administrator rights|test program started over the Explorer and as a scheduled task of a normal user|same results|
+|chapter 3 before and after the change of 08.12.2026|test program, all lines compared|same, except the version line|
+
+Not tested: closing the program while Hello asks, a refused finger up to the end, the PIN instead of the finger, a computer without Hello. Chapter 3: cancelling the file dialog, revoked or expired certificates, a computer without the Windows SDK, whether `signtool sign` goes to the internet, a copy in 3f that cannot be deleted again, another computer. Chapter 4: a computer without the debugging tools, a dump while Windows Hello asks, very little free disk space, other processor types ( only x64 ).

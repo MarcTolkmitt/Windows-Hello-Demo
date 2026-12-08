@@ -1,5 +1,9 @@
 <Project>
 
+  <!-- file: Directory.Build.props, version 0.1
+       created on: 01.12.26
+       last edit: 08.12.26 -->
+
   <!-- Bauausgabe ausserhalb von OneDrive -->
   <PropertyGroup Condition="'$(UsingMicrosoftNETSdk)' == 'true'">
     <UseArtifactsOutput>true</UseArtifactsOutput>

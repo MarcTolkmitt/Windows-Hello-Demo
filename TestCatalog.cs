@@ -35,12 +35,12 @@ namespace WindowsHelloDemo
     /// Windows does not trust the test certificate: a listed file must say "not trusted", a changed copy and a file that is
     /// not in it "not listed". No administrator rights, no user interface, no message boxes.
     /// created on: 04.12.26
-    /// last edit: 05.12.26
+    /// last edit: 08.12.26
     /// </summary>
     public static class TestCatalog
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.2.0";
+        public static readonly string version = "0.3.0";
 
         /// <summary>folder of the catalog</summary>
         public static string CatalogFolder => Path.Combine( Environment.GetFolderPath(
@@ -64,6 +64,8 @@ namespace WindowsHelloDemo
             string? thumbprint = null;
             List<( string, SignatureResult )> members = new List<( string, SignatureResult )>( );
             List<string> notes = new List<string>( );
+            List<string> copies = new List<string>( );
+            string? changed = null;
             try
             {
                 List<string> files = new List<string> { program };
@@ -79,7 +81,6 @@ namespace WindowsHelloDemo
                 // makecat drops every letter outside ASCII from the definition ( "Prüf" -> "Prf", measured 04.12.26 ):
                 // the files go in as copies with ASCII names, makecat runs in the catalog folder, the definition has no paths.
                 // The catalog stores hashes, so it is valid for the originals as well.
-                List<string> copies = new List<string>( );
                 foreach ( string file in files )
                 {   // copy with an ASCII name
                     string copy = Path.Combine( CatalogFolder, $"member{copies.Count + 1}" + Path.GetExtension( file ) );
@@ -108,7 +109,7 @@ namespace WindowsHelloDemo
                 foreach ( string file in files )
                     members.Add( ( Path.GetFileName( file ), SignatureCheck.CheckInCatalog( file, catalog ) ) );
 
-                string changed = Path.Combine( CatalogFolder, Path.GetFileNameWithoutExtension( program ) + "-changed" + Path.GetExtension( program ) );
+                changed = Path.Combine( CatalogFolder, Path.GetFileNameWithoutExtension( program ) + "-changed" + Path.GetExtension( program ) );
                 File.Copy( program, changed, true );
                 TestSigning.ChangeOneByte( changed );
                 members.Add( ( Path.GetFileName( program ) + " with one changed byte", SignatureCheck.CheckInCatalog( changed, catalog ) ) );
@@ -120,6 +121,18 @@ namespace WindowsHelloDemo
             {   // the demo goes on
                 notes.Add( "error: " + error.Message );
             }   // end: the demo goes on
+            foreach ( string rest in copies.Append( changed ).OfType<string>( ) )
+            {   // copies an error left behind
+                try
+                {
+                    if ( File.Exists( rest ) )
+                        File.Delete( rest );
+                }
+                catch ( Exception error ) when ( error is IOException || error is UnauthorizedAccessException )
+                {   // in use: it stays, the menu item 'delete' removes it later
+                    notes.Add( "stays: " + Path.GetFileName( rest ) + " ( " + error.Message + " )" );
+                }   // end: in use: it stays
+            }   // end: copies an error left behind
             return ( new CatalogReport( catalog, makeText, signText, catalogSignature, members,
                 notes.Count == 0 ? "ok" : string.Join( "; ", notes ), created, thumbprint ) );
 
