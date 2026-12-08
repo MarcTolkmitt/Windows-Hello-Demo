@@ -58,8 +58,10 @@ namespace WindowsHelloDemo
     /// <summary>
     /// Checks the Authenticode signature of a file with WinVerifyTrust, the function signtool uses as well.
     /// Embedded signature first, then the catalogs of Windows. Only reads, no user interface, no message boxes.
-    /// Revocation is not checked; Windows is told to use only stored data instead of the internet
-    /// ( WTD_CACHE_ONLY_URL_RETRIEVAL, not measured ).
+    /// Check( path ): revocation is not checked; Windows is told to use only stored data instead of the internet
+    /// ( WTD_CACHE_ONLY_URL_RETRIEVAL; measured 08.12.26: no connection and no fetch, also for chains whose revocation status
+    /// was not stored, while signtool verify /pa fetched the OCSP answers of the whole chain for the same files ).
+    /// Check( path, true ), chapter 3b: revocation of the whole chain, fetched from the internet if it is not stored.
     /// signtool runs only from the folder of the Windows SDK and only after its own signature was found valid; one way for
     /// every call ( RunTool ): time limit, stop with children, check that it is gone.
     /// CheckInCatalog checks a file against one given catalog file ( chapter 3f ), not against the catalogs of Windows.
@@ -75,7 +77,7 @@ namespace WindowsHelloDemo
     public static class SignatureCheck
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.3.1";
+        public static readonly string version = "0.3.2";
 
         // results of WinVerifyTrust
         const int TRUST_E_NOSIGNATURE = unchecked( ( int ) 0x800B0100 );
@@ -90,9 +92,13 @@ namespace WindowsHelloDemo
         const int CERT_E_REVOKED = unchecked( ( int ) 0x800B010C );
         const int CERT_E_WRONG_USAGE = unchecked( ( int ) 0x800B0110 );
         const int CRYPT_E_SECURITY_SETTINGS = unchecked( ( int ) 0x80092026 );
+        const int CRYPT_E_NO_REVOCATION_CHECK = unchecked( ( int ) 0x80092012 );
+        const int CRYPT_E_REVOCATION_OFFLINE = unchecked( ( int ) 0x80092013 );
 
         const uint WTD_UI_NONE = 2;
         const uint WTD_REVOKE_NONE = 0;
+        const uint WTD_REVOKE_WHOLECHAIN = 1;
+        const uint WTD_REVOCATION_CHECK_CHAIN = 0x40;
         const uint WTD_CHOICE_FILE = 1;
         const uint WTD_CHOICE_CATALOG = 2;
         const uint WTD_STATEACTION_VERIFY = 1;
@@ -108,6 +114,30 @@ namespace WindowsHelloDemo
         /// </summary>
         /// <param name="path">file to check</param>
         public static SignatureResult Check( string path )
+        {
+            return ( Check( path, false ) );
+
+        }   // end: SignatureResult Check
+
+        /// <summary>
+        /// Checks the signature of a file; online = true also checks the revocation of the whole chain and fetches it from the
+        /// internet if Windows has not stored it ( chapter 3b ). Never throws.
+        /// </summary>
+        /// <param name="path">file to check</param>
+        /// <param name="online">false: only stored data, no revocation check ( measured 08.12.26: no connection ); true: revocation online</param>
+        public static SignatureResult Check( string path, bool online )
+        {
+            SignatureResult result = CheckCore( path, online );
+            if ( online && result.State == SignatureState.Valid )
+            {   // say that the revocation was checked
+                string checkedText = "the revocation of the whole chain was checked: not revoked";
+                result = result with { Note = result.Note == null ? checkedText : result.Note + "; " + checkedText };
+            }   // end: say that the revocation was checked
+            return ( result );
+
+        }   // end: SignatureResult Check
+
+        static SignatureResult CheckCore( string path, bool online )
         {
             if ( string.IsNullOrWhiteSpace( path ) )
                 return ( Simple( SignatureState.Unreadable, "no file given" ) );
@@ -128,13 +158,13 @@ namespace WindowsHelloDemo
 
             try
             {
-                int code = VerifyFile( file, out SignerData signer );
+                int code = VerifyFile( file, out SignerData signer, online );
                 if ( code == 0 )
                     return ( Result( code, false, signer ) );
                 if ( code != TRUST_E_NOSIGNATURE && code != TRUST_E_SUBJECT_FORM_UNKNOWN && code != TRUST_E_PROVIDER_UNKNOWN )
                 {   // embedded, but not valid: a valid catalog is the second answer ( G8, measured 08.12.26 )
                     SignatureResult embedded = Result( code, false, signer );
-                    if ( VerifyCatalog( file, out SignerData listed ) == 0 )
+                    if ( VerifyCatalog( file, out SignerData listed, online ) == 0 )
                         embedded = embedded with { Note = $"a catalog of Windows lists the file and is valid ( signer {listed.Signer} ); signtool /a takes the catalog" };
                     return ( embedded );
                 }   // end: embedded, but not valid
@@ -144,7 +174,7 @@ namespace WindowsHelloDemo
                 bool broken = code == TRUST_E_NOSIGNATURE && ( HasSigner( file ) || HasEmbeddedSignature( file ) );
 
                 // no valid signature of its own: maybe a catalog of Windows lists the file
-                int? catalogCode = VerifyCatalog( file, out SignerData catalogSigner );
+                int? catalogCode = VerifyCatalog( file, out SignerData catalogSigner, online );
                 if ( catalogCode != null )
                 {   // the catalog is the result; a broken signature in the file is named beside it ( G7 )
                     SignatureResult listed = Result( catalogCode.Value, true, catalogSigner );
@@ -163,7 +193,7 @@ namespace WindowsHelloDemo
                 return ( Simple( SignatureState.Error, "check failed: " + error.Message ) );
             }   // end: never report a signature that was not checked
 
-        }   // end: SignatureResult Check
+        }   // end: SignatureResult CheckCore
 
         /// <summary>
         /// Checks a file against one given catalog file: is its hash listed there, and is the catalog validly signed?
@@ -467,7 +497,7 @@ namespace WindowsHelloDemo
         /// <summary>
         /// checks the signature embedded in the file
         /// </summary>
-        static int VerifyFile( string file, out SignerData signer )
+        static int VerifyFile( string file, out SignerData signer, bool online = false )
         {
             IntPtr pathText = Marshal.StringToHGlobalUni( file );
             WINTRUST_FILE_INFO fileInfo = new WINTRUST_FILE_INFO
@@ -479,7 +509,7 @@ namespace WindowsHelloDemo
             try
             {
                 Marshal.StructureToPtr( fileInfo, info, false );
-                return ( Verify( WTD_CHOICE_FILE, info, out signer ) );
+                return ( Verify( WTD_CHOICE_FILE, info, out signer, online ) );
             }
             finally
             {
@@ -493,7 +523,7 @@ namespace WindowsHelloDemo
         /// looks for the hash of the file in the catalogs of Windows ( SHA256, then SHA1 ) and checks that catalog
         /// </summary>
         /// <returns>result of WinVerifyTrust, null if no catalog lists the file</returns>
-        static int? VerifyCatalog( string file, out SignerData signer )
+        static int? VerifyCatalog( string file, out SignerData signer, bool online = false )
         {
             signer = default;
             foreach ( string algorithm in new[ ] { "SHA256", "SHA1" } )
@@ -512,7 +542,7 @@ namespace WindowsHelloDemo
                     CATALOG_INFO catalogInfo = new CATALOG_INFO { cbStruct = ( uint ) Marshal.SizeOf<CATALOG_INFO>( ) };
                     if ( !CryptCATCatalogInfoFromContext( catalog, ref catalogInfo, 0 ) )
                         continue;
-                    return ( VerifyCatalogMember( admin, catalogInfo.wszCatalogFile, file, hash, out signer ) );
+                    return ( VerifyCatalogMember( admin, catalogInfo.wszCatalogFile, file, hash, out signer, online ) );
                 }
                 finally
                 {
@@ -543,7 +573,7 @@ namespace WindowsHelloDemo
         /// <summary>
         /// checks the file as a member of the given catalog
         /// </summary>
-        static int VerifyCatalogMember( IntPtr admin, string catalogFile, string file, byte[ ] hash, out SignerData signer )
+        static int VerifyCatalogMember( IntPtr admin, string catalogFile, string file, byte[ ] hash, out SignerData signer, bool online = false )
         {
             IntPtr catalogText = Marshal.StringToHGlobalUni( catalogFile );
             IntPtr tagText = Marshal.StringToHGlobalUni( Convert.ToHexString( hash ) );
@@ -564,7 +594,7 @@ namespace WindowsHelloDemo
                     hCatAdmin = admin
                 };
                 Marshal.StructureToPtr( catalogInfo, info, false );
-                return ( Verify( WTD_CHOICE_CATALOG, info, out signer ) );
+                return ( Verify( WTD_CHOICE_CATALOG, info, out signer, online ) );
             }
             finally
             {
@@ -580,7 +610,7 @@ namespace WindowsHelloDemo
         /// <summary>
         /// one call of WinVerifyTrust: verify, read the signer, close the state
         /// </summary>
-        static int Verify( uint choice, IntPtr info, out SignerData signer )
+        static int Verify( uint choice, IntPtr info, out SignerData signer, bool online = false )
         {
             WINTRUST_DATA data = new WINTRUST_DATA
             {
@@ -592,6 +622,11 @@ namespace WindowsHelloDemo
                 dwStateAction = WTD_STATEACTION_VERIFY,
                 dwProvFlags = WTD_REVOCATION_CHECK_NONE | WTD_CACHE_ONLY_URL_RETRIEVAL
             };
+            if ( online )
+            {   // chapter 3b: revocation of the whole chain, fetched from the internet if Windows has not stored it
+                data.fdwRevocationChecks = WTD_REVOKE_WHOLECHAIN;
+                data.dwProvFlags = WTD_REVOCATION_CHECK_CHAIN;
+            }   // end: chapter 3b
             Guid action = verifyV2;
             int code = WinVerifyTrust( IntPtr.Zero, ref action, ref data );
             try
@@ -663,6 +698,8 @@ namespace WindowsHelloDemo
                 CERT_E_EXPIRED => ( SignatureState.Expired, "NOT valid, the certificate has expired and there is no valid time stamp" ),
                 CERT_E_REVOKED => ( SignatureState.Revoked, "NOT valid, the certificate was revoked" ),
                 CRYPT_E_SECURITY_SETTINGS => ( SignatureState.Error, "NOT checked, blocked by the security settings of this computer" ),
+                CRYPT_E_REVOCATION_OFFLINE => ( SignatureState.Error, "NOT checked, the revocation status could not be fetched ( offline or the server does not answer )" ),
+                CRYPT_E_NO_REVOCATION_CHECK => ( SignatureState.Error, "NOT checked, the revocation status cannot be checked for this certificate" ),
                 _ => ( SignatureState.Error, $"NOT valid, error 0x{code:X8}" )
             };   // end: result in words
             return ( new SignatureResult( state, text, catalog, signer.Signer, signer.Issuer, signer.ChainLength, signer.TimeStamp, code ) );

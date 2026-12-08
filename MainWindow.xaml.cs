@@ -29,7 +29,7 @@ namespace WindowsHelloDemo
         /// created on: 01.12.26
         /// last edit: 08.12.26
         /// </summary>
-        Version version = new Version( "0.4.0" );
+        Version version = new Version( "0.4.1" );
 
         readonly WindowsHello hello = new WindowsHello( );
         readonly CancellationTokenSource closing = new CancellationTokenSource( );
@@ -271,9 +271,27 @@ namespace WindowsHelloDemo
         /// </summary>
         private async void MenuSignature_Click( object sender, RoutedEventArgs e )
         {
+            await CheckChosenFile( false );
+
+        }   // end: MenuSignature_Click
+
+        /// <summary>
+        /// handler function -> chapter 3b: as chapter 3, with the revocation of the whole chain, fetched from the internet
+        /// </summary>
+        private async void MenuSignatureOnline_Click( object sender, RoutedEventArgs e )
+        {
+            await CheckChosenFile( true );
+
+        }   // end: MenuSignatureOnline_Click
+
+        /// <summary>
+        /// chapters 3 and 3b: a file from the dialog, the own check ( online or only stored data ), then signtool
+        /// </summary>
+        private async Task CheckChosenFile( bool online )
+        {
             Microsoft.Win32.OpenFileDialog dialog = new Microsoft.Win32.OpenFileDialog
             {
-                Title = "Check signature: choose a file",
+                Title = online ? "Check signature online, with revocation: choose a file" : "Check signature: choose a file",
                 Filter = "Programs and libraries|*.exe;*.dll;*.sys;*.msi;*.cat|All files|*.*"
             };
             if ( dialog.ShowDialog( this ) != true )
@@ -281,13 +299,13 @@ namespace WindowsHelloDemo
             string file = dialog.FileName;
             await Execute( async ( ) =>
             {
-                SignatureResult result = await Task.Run( ( ) => SignatureCheck.Check( file ) );
+                SignatureResult result = await Task.Run( ( ) => SignatureCheck.Check( file, online ) );
                 Display( SignatureCheck.Describe( file, result ) );
                 SignToolAnswer tool = await Task.Run( ( ) => SignatureCheck.RunSignTool( file ) );
                 Display( "signtool: " + tool.Text );
             } );
 
-        }   // end: MenuSignature_Click
+        }   // end: Task CheckChosenFile
 
         /// <summary>
         /// handler function -> chapter 3c: signs a copy of this program with the test certificate and checks it
@@ -309,6 +327,28 @@ namespace WindowsHelloDemo
             } );
 
         }   // end: MenuSignCopy_Click
+
+        /// <summary>
+        /// handler function -> chapter 3e: signs a copy of this program with the test certificate and a time stamp of
+        /// TimestampServer ( internet: only the hash of the signature goes there ) and checks it
+        /// </summary>
+        private async void MenuSignStamp_Click( object sender, RoutedEventArgs e )
+        {
+            string? program = TestSigning.OwnProgram( );
+            if ( program == null )
+            {   // e.g. only the DLL was copied
+                Display( $"Not signed: no program file next to the program ( {AppContext.BaseDirectory} )." );
+                return;
+            }   // end: e.g. only the DLL was copied
+            await Execute( async ( ) =>
+            {
+                Display( $"Signing a copy of this program with the test certificate and a time stamp of {TestSigning.TimestampServer} ..." );
+                SigningReport report = await Task.Run( ( ) => TestSigning.SignCopy( program, TestSigning.TimestampServer ) );
+                foreach ( string line in TestSigning.Describe( report ) )
+                    Display( line );
+            } );
+
+        }   // end: MenuSignStamp_Click
 
         /// <summary>
         /// handler function -> chapter 3f: builds a catalog over this program, signs it with the test certificate and checks

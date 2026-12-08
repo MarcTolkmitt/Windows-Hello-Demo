@@ -33,14 +33,19 @@ namespace WindowsHelloDemo
     /// valid for one year; its private key cannot be exported and never exists as a file. Windows does not trust it:
     /// the check of the signed copy must say "not trusted", a copy with one changed byte "changed after signing".
     /// signtool signs ( fixed arguments, no time stamp ) and starts only after its own signature was found valid.
-    /// Nothing from the internet, no administrator rights, no user interface, no message boxes.
+    /// Nothing from the internet ( measured 08.12.26: signtool sign without a time stamp opens no connection ), except with a
+    /// time stamp ( chapter 3e ): then signtool sends the hash of the signature to the time stamp server ( TimestampServer )
+    /// and gets the signed time back. No administrator rights, no user interface, no message boxes.
     /// created on: 04.12.26
-    /// last edit: 04.12.26
+    /// last edit: 08.12.26
     /// </summary>
     public static class TestSigning
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.1.4";
+        public static readonly string version = "0.2.0";
+
+        /// <summary>time stamp server of chapter 3e ( RFC 3161, DigiCert, address as DigiCert documents it, lower case )</summary>
+        public const string TimestampServer = "http://timestamp.digicert.com";
 
         /// <summary>subject of the test certificate</summary>
         public const string Subject = "CN=Windows-Hello-Demo test certificate";
@@ -185,6 +190,18 @@ namespace WindowsHelloDemo
         /// <param name="source">program to copy, e.g. this program</param>
         public static SigningReport SignCopy( string source )
         {
+            return ( SignCopy( source, null ) );
+
+        }   // end: SigningReport SignCopy
+
+        /// <summary>
+        /// As SignCopy( source ), with a time stamp from the given server ( chapter 3e ); the copy is called "-stamped".
+        /// Never throws.
+        /// </summary>
+        /// <param name="source">program to copy, e.g. this program</param>
+        /// <param name="timestampServer">RFC 3161 server, e.g. TimestampServer; null = no time stamp</param>
+        public static SigningReport SignCopy( string source, string? timestampServer )
+        {
             bool created = false;
             string? thumbprint = null;
             string? copy = null;
@@ -198,9 +215,9 @@ namespace WindowsHelloDemo
 
                 Directory.CreateDirectory( CopyFolder );
                 string name = Path.GetFileNameWithoutExtension( source );
-                copy = Path.Combine( CopyFolder, name + "-signed" + Path.GetExtension( source ) );
+                copy = Path.Combine( CopyFolder, name + ( timestampServer == null ? "-signed" : "-stamped" ) + Path.GetExtension( source ) );
                 File.Copy( source, copy, true );
-                ( bool ok, string text ) = RunSign( copy, thumbprint );
+                ( bool ok, string text ) = RunSign( copy, thumbprint, timestampServer );
                 toolText = text;
                 if ( !ok )
                     notes.Add( "not signed" );
@@ -267,12 +284,16 @@ namespace WindowsHelloDemo
         }   // end: IEnumerable<string> Describe
 
         /// <summary>
-        /// signtool sign with fixed arguments: SHA256, certificate by thumbprint from CurrentUser\My, no time stamp
+        /// signtool sign with fixed arguments: SHA256, certificate by thumbprint from CurrentUser\My, no time stamp, or with
+        /// a time stamp: /tr server /td SHA256 ( chapter 3e )
         /// </summary>
-        internal static ( bool ok, string text ) RunSign( string file, string thumbprint )
+        internal static ( bool ok, string text ) RunSign( string file, string thumbprint, string? timestampServer = null )
         {
-            SignToolAnswer answer = SignatureCheck.RunTool(
-                new[ ] { "sign", "/fd", "SHA256", "/sha1", thumbprint, "/s", "My", file }, 60, "Successfully signed" );
+            List<string> arguments = new List<string> { "sign", "/fd", "SHA256", "/sha1", thumbprint, "/s", "My" };
+            if ( timestampServer != null )
+                arguments.AddRange( new[ ] { "/tr", timestampServer, "/td", "SHA256" } );
+            arguments.Add( file );
+            SignToolAnswer answer = SignatureCheck.RunTool( arguments, 60, "Successfully signed" );
             return ( answer.Started && answer.ExitCode == 0, answer.Text );
 
         }   // end: RunSign

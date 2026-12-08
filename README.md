@@ -98,23 +98,23 @@ Afterwards `signtool verify /pa /a` from the Windows SDK checks the same file, s
 ```c#
             await Execute( async ( ) =>
             {
-                SignatureResult result = await Task.Run( ( ) => SignatureCheck.Check( file ) );
+                SignatureResult result = await Task.Run( ( ) => SignatureCheck.Check( file, online ) );
                 Display( SignatureCheck.Describe( file, result ) );
                 SignToolAnswer tool = await Task.Run( ( ) => SignatureCheck.RunSignTool( file ) );
                 Display( "signtool: " + tool.Text );
             } );
 ```
 
-The call from the menu: first the own check, then signtool. Both run outside the user interface thread.
+The call from the menu: first the own check, then signtool. Both run outside the user interface thread. **Update 08.12.26:** `online` is false here and true for 3b, the same function serves both items.
 
 ```c#
-                int code = VerifyFile( file, out SignerData signer );
+                int code = VerifyFile( file, out SignerData signer, online );
                 if ( code == 0 )
                     return ( Result( code, false, signer ) );
                 if ( code != TRUST_E_NOSIGNATURE && code != TRUST_E_SUBJECT_FORM_UNKNOWN && code != TRUST_E_PROVIDER_UNKNOWN )
                 {   // embedded, but not valid: a valid catalog is the second answer ( G8, measured 08.12.26 )
                     SignatureResult embedded = Result( code, false, signer );
-                    if ( VerifyCatalog( file, out SignerData listed ) == 0 )
+                    if ( VerifyCatalog( file, out SignerData listed, online ) == 0 )
                         embedded = embedded with { Note = $"a catalog of Windows lists the file and is valid ( signer {listed.Signer} ); signtool /a takes the catalog" };
                     return ( embedded );
                 }   // end: embedded, but not valid
@@ -126,7 +126,7 @@ The embedded signature comes first. Only without one the catalogs of Windows are
 
 ```c#
                 // no valid signature of its own: maybe a catalog of Windows lists the file
-                int? catalogCode = VerifyCatalog( file, out SignerData catalogSigner );
+                int? catalogCode = VerifyCatalog( file, out SignerData catalogSigner, online );
                 if ( catalogCode != null )
                 {   // the catalog is the result; a broken signature in the file is named beside it ( G7 )
                     SignatureResult listed = Result( catalogCode.Value, true, catalogSigner );
@@ -153,6 +153,39 @@ WinVerifyTrust is the function of Windows that signtool uses as well. No dialog,
 
 **Update 08.12.26:** signtool itself does go to the internet. The firewall of the security program recorded a connection of `signtool.exe` during a check ( 02.12.2026 ), and Windows stored two answers of an OCSP server ( revocation status of a certificate ) at the time a file with an embedded signature of another publisher was checked. Which of the two, the demo or signtool, fetched them is not known; for the own check of the demo alone it was not measured.
 
+**Update 08.12.26, measured:** the own check of the demo goes to no network. A test program watched the TCP connections of every process ( every 5 ms ) and the cache in which Windows stores what it fetches ( `CryptnetUrlCache` ) while the demo and signtool checked the same files, signed by GlobalSign and by Sectigo, whose revocation status Windows had not stored yet:
+
+|Check|Time|Connections|Fetched|
+|-|-|-|-|
+|the demo ( `Check` )|7 to 25 ms|none|nothing|
+|`signtool verify /pa`, first time|237 to 595 ms|one of signtool, port 80|the OCSP answers of the whole chain|
+|`signtool verify /pa`, second time|69 ms|none|nothing ( stored )|
+
+So 'not measured' above is settled for the demo; signtool fetches the revocation status itself.
+
+### 3b. Check a file online, with revocation
+
+The item '3b: check a file online, with revocation ...' checks like the item above and also asks whether a certificate of the chain was revoked. What Windows has not stored yet it fetches from the addresses named in the certificates ( OCSP or a revocation list, port 80 ); the demo itself sends nothing.
+
+```c#
+            if ( online )
+            {   // chapter 3b: revocation of the whole chain, fetched from the internet if Windows has not stored it
+                data.fdwRevocationChecks = WTD_REVOKE_WHOLECHAIN;
+                data.dwProvFlags = WTD_REVOCATION_CHECK_CHAIN;
+            }   // end: chapter 3b
+```
+
+|The program shows|Meaning|
+|-|-|
+|valid ... Besides: the revocation of the whole chain was checked: not revoked|signature valid and no certificate of the chain revoked|
+|NOT checked, the revocation status could not be fetched|offline, or the server does not answer|
+|NOT checked, the revocation status cannot be checked for this certificate|the certificate names no address|
+|not trusted, not signed, changed|as above, nothing beside it|
+
+Measured 08.12.26 with a program signed by Acer ( GlobalSign ): the first check took 1.1 s, two connections of the demo, four answers fetched ( two revocation lists, two OCSP answers ); the second check 4 ms without a connection.
+
+**Limits:** a revoked certificate was not at hand, so 'revoked' was never shown. The sentence 'was checked: not revoked' is added by the demo whenever the online check says 'valid'; that Windows really asked was shown only by watching the network ( a test version without the revocation flags still printed the sentence and was caught only there ). 'Offline' was not tested.
+
 ```c#
             SignatureResult own = Check( tool );
             if ( !own.Valid )
@@ -161,7 +194,7 @@ WinVerifyTrust is the function of Windows that signtool uses as well. No dialog,
 
 signtool is taken only from the folder of the Windows SDK ( `KitsRoot10` in the registry ) and starts only when its own signature is valid. The file goes in as one argument, never as part of a command line.
 
-**Limits:** revoked certificates are not recognised. An expired certificate is not shown as 'expired' while Windows does not trust it: a copy signed with a certificate that expired a minute later shows 'not trusted' before and after ( measured 08.12.26 ); signtool does not sign at all with a certificate that has already expired ( 'No certificates were found that met all the given criteria' ). A changed copy of a file that only a catalog knows shows 'not signed', not 'changed': its hash is in no catalog any more, so changed and never signed look the same. Times are shown in local time; signtool shows the time stamp of a summer date one hour earlier ( it seems to use today's offset ). Without the Windows SDK only the own check runs.
+**Limits:** revoked certificates are not recognised ( **Update 08.12.26:** by the item above; 3b asks for them ). An expired certificate is not shown as 'expired' while Windows does not trust it: a copy signed with a certificate that expired a minute later shows 'not trusted' before and after ( measured 08.12.26 ); signtool does not sign at all with a certificate that has already expired ( 'No certificates were found that met all the given criteria' ). A changed copy of a file that only a catalog knows shows 'not signed', not 'changed': its hash is in no catalog any more, so changed and never signed look the same. Times are shown in local time; signtool shows the time stamp of a summer date one hour earlier ( it seems to use today's offset ). Without the Windows SDK only the own check runs.
 
 ```c#
                 bool broken = code == TRUST_E_NOSIGNATURE && ( HasSigner( file ) || HasEmbeddedSignature( file ) );
@@ -194,14 +227,37 @@ The item '3c: sign a copy of this program with a test certificate' makes a certi
 The certificate is only for signing code, it is not a certification authority, and it is valid for one year. It lives in the store of the current user ( `CurrentUser\My` ); its private key cannot be exported and never exists as a file.
 
 ```c#
-                new[ ] { "sign", "/fd", "SHA256", "/sha1", thumbprint, "/s", "My", file }, 60, "Successfully signed" );
+            List<string> arguments = new List<string> { "sign", "/fd", "SHA256", "/sha1", thumbprint, "/s", "My" };
+            if ( timestampServer != null )
+                arguments.AddRange( new[ ] { "/tr", timestampServer, "/td", "SHA256" } );
+            arguments.Add( file );
 ```
 
-signtool signs with fixed arguments: SHA256, the certificate chosen by its thumbprint, no time stamp. The signed copy goes to `%LOCALAPPDATA%\Windows-Hello-Demo\signed`; the program itself stays unchanged. Started as `dotnet Windows-Hello-Demo.dll` the demo still signs its own program file, not `dotnet.exe`.
+signtool signs with fixed arguments: SHA256, the certificate chosen by its thumbprint, no time stamp ( a time stamp only in 3e ). The signed copy goes to `%LOCALAPPDATA%\Windows-Hello-Demo\signed`; the program itself stays unchanged. Started as `dotnet Windows-Hello-Demo.dll` the demo still signs its own program file, not `dotnet.exe`.
 
 The item 'Delete the test certificate, the signed copies and the catalog' removes the certificate together with its key, the signed copies and the catalog of 3f.
 
 **Limits:** the signature is trusted on no computer, also not on this one; trust from others needs a public certificate, which costs money every year. Whether `signtool sign` goes to the internet was not measured ( the certificate names no address to fetch from, and no time stamp is asked for ).
+
+**Update 08.12.26, measured:** `signtool sign` without a time stamp opens no connection and fetches nothing ( watched as in chapter 3; 170 to 280 ms ). With a time stamp ( 3e ) it opens exactly one, to the time stamp server.
+
+### 3e. Sign a copy with a time stamp
+
+The item '3e: sign a copy with a time stamp ( timestamp.digicert.com )' signs a copy like 3c and asks a time stamp server for a signed time ( RFC 3161 ). The time stamp proves that the signature existed at that time; that is why a signature stays valid after its certificate has expired, if the certificate was valid when the time stamp was made. The copy is called `-stamped`.
+
+```c#
+        public const string TimestampServer = "http://timestamp.digicert.com";
+```
+
+The server is fixed in the program ( DigiCert, the address as DigiCert documents it ); only signtool talks to it. It receives the hash of the signature, not the file, and sees the address of the computer. The check afterwards shows the time stamp ( 'Time stamp: 08.12.2026 07:43:12' ), the copy stays 'not trusted' ( test certificate ).
+
+|Measured 08.12.26|Time|Connections of signtool|
+|-|-|-|
+|3e with `timestamp.digicert.com`|460 to 880 ms|one, `216.168.244.9:80`|
+|3e with an address where nothing answers ( `http://127.0.0.1:9`, test only )|2.1 s|one, refused; 'SignTool Error: The specified timestamp server either could not be reached ...', reported as 'not signed', no copy checked|
+|3c, no time stamp|90 to 170 ms|none|
+
+**Limits:** the time stamp of a certificate that expired afterwards was not checked here, because Windows does not trust the test certificate and shows 'not trusted', not 'expired' ( chapter 3, Limits ). Without the internet 3e fails with the message above. The server could be slow or gone; signtool waits on its own, the demo stops it after 60 s.
 
 ### 3f. Catalog
 
@@ -280,12 +336,12 @@ A dump that an earlier run left behind ( the program ended during the look ) is 
 
 - 'WindowsHello' 0.1.2: asks Windows Hello, no user interface of its own, one question at a time.
 - 'HelloSignIn' 0.1.4: the three variants.
-- 'SignatureCheck' 0.3.1: checks signatures with WinVerifyTrust, also against one given catalog, names a second answer for the same file ( catalog and own signature ), runs the tools of the Windows SDK with a time limit; no user interface of its own.
-- 'TestSigning' 0.1.4: the test certificate of chapter 3c, signs a copy of the program; no user interface of its own.
+- 'SignatureCheck' 0.3.2: checks signatures with WinVerifyTrust, from stored data only or online with revocation ( 3b ), also against one given catalog, names a second answer for the same file ( catalog and own signature ), runs the tools of the Windows SDK with a time limit; no user interface of its own.
+- 'TestSigning' 0.2.0: the test certificate of chapter 3c, signs a copy of the program, with a time stamp in 3e; no user interface of its own.
 - 'TestCatalog' 0.3.1: the catalog of chapter 3f; no user interface of its own.
 - 'DumpCheck' 0.2.0: dump of this program from a snapshot, `cdb` and ClrMD look into it, the dump is deleted, an old dump of an earlier run as well; no user interface of its own.
-- 'MainWindow' 0.4.0 and 'App' 0.1: the demo, one menu for every chapter. All versions are shown at the start.
-- Package number 0.5.4 ( `Version` in the project file ). Every source file carries its own number in its head, also the XAML and project files.
+- 'MainWindow' 0.4.1 and 'App' 0.1: the demo, one menu for every chapter. All versions are shown at the start.
+- Package number 0.5.5 ( `Version` in the project file ). Every source file carries its own number in its head, also the XAML and project files.
 - .NET 11, `net11.0-windows10.0.26100.0` ( release 11.0.0 ). The Windows part comes from the package `Microsoft.Windows.SDK.NET.Ref`, which the .NET SDK fetches by itself.
 - Chapters 3 and 4 need the Windows SDK ( `signtool`, `makecat`, `cdb` ); without it they say so.
 - Package `Microsoft.Diagnostics.Runtime` 4.2.751201 ( release, signed by Microsoft and nuget.org ). With .NET 11 it puts these libraries into the program folder ( 3.3 MB together with ClrMD, counted in the built folder ): Azure.Core, Azure.Identity, Microsoft.Bcl.AsyncInterfaces, Microsoft.Diagnostics.NETCore.Client, Microsoft.Identity.Client, Microsoft.Identity.Client.Extensions.Msal, Microsoft.IdentityModel.Abstractions, Microsoft.Security.AntiSSRF, System.ClientModel, System.Memory.Data. Only release versions are used.
@@ -348,6 +404,10 @@ State 04.12.2026 to 08.12.2026 ( chapters 3c and 3f ), same computer, without ad
 |3a, 3c: a certificate that has already expired, and one that expires after signing|test program, waits until it has expired|signtool refuses the first; the second shows 'not trusted' before and after|
 |chapter 3 in the menu '3: Signatures (signtool)': sign a copy, catalog, check four files through the real file dialog, cancel the dialog ( no new line, menus free again ), delete; nothing left|UI automation, without administrator rights; the same test against the version before must fail there|as expected; the version before fails only at the two answers side by side|
 |chapter 3 before and after the change of 08.12.2026, second change|the three test programs of chapter 3, all lines compared|same, except thumbprint and key name ( new every run )|
+|which check goes to the internet: the demo, `signtool verify`, `signtool sign` with and without a time stamp|test program watching the TCP connections of every process ( every 5 ms ) and the `CryptnetUrlCache`; a connection of the time stamp as proof that the watch sees one|demo: none; verify: OCSP of the whole chain the first time, nothing the second; sign: none, with a time stamp one|
+|3b: a signed program of another company ( stored check without the network, online with network and fetched answers, second time without ), an unsigned program ( no 'checked' ), the test copy ( 'not trusted', no 'checked' )|test program watching the network; the same test against a version without the revocation flags must fail there|as expected; that version still says 'checked' and fails only at the network|
+|3e: time stamp of today in the check, copy `-stamped`, one connection of signtool to port 80; an address where nothing answers: clear message, 'not signed'; 3c still without time stamp and connection|test program watching the network; the same test against a version without `/tr` must fail there|as expected; that version fails at 5 checks|
+|3b and 3e in the menu: three files through the real file dialog with 3b ( another company, a file of Windows in a catalog, the test copy ), 3e after 3c, delete removes both copies|UI automation, without administrator rights; the same test against the version before must fail there|as expected; the version before fails at the missing item 3e|
 
 State 08.12.2026 ( chapter 4 ), same computer, without administrator rights, as a scheduled task of a normal user.
 
@@ -359,4 +419,4 @@ State 08.12.2026 ( chapter 4 ), same computer, without administrator rights, as 
 |time limits of 1 ms to 5 s while `cdb` reads the dump: dump deleted, no `cdb` left|test program, six runs|deleted every time, no `cdb` left; `cdb` showed 1 to 4 lines for the same call|
 |one menu for every chapter, with its number and in order; chapter 3 holds the four signature items and not the debugger; while the dump runs all chapter menus are disabled, afterwards enabled again; the demo ends when closed|UI automation in the real demo, two runs; the same test against the version before must fail there|as expected; the version before shows 'File, Hello sign-in, Windows Hello, Windows SDK'|
 
-Not tested: closing the program while Hello asks, a refused finger up to the end, the PIN instead of the finger, a computer without Hello. Chapter 3: revoked certificates, 'expired' for a certificate that Windows trusts, a computer without the Windows SDK, whether `signtool sign` goes to the internet, another computer. Chapter 4: a computer without the debugging tools, a dump while Windows Hello asks, very little free disk space, other processor types ( only x64 ).
+Not tested: closing the program while Hello asks, a refused finger up to the end, the PIN instead of the finger, a computer without Hello. Chapter 3: revoked certificates ( 3b never saw one ), 3b without the internet, 'expired' for a certificate that Windows trusts, also with a time stamp ( 3e ), a computer without the Windows SDK, another computer. Chapter 4: a computer without the debugging tools, a dump while Windows Hello asks, very little free disk space, other processor types ( only x64 ).
