@@ -27,9 +27,9 @@ namespace WindowsHelloDemo
     {
         /// <summary>
         /// created on: 01.12.26
-        /// last edit: 04.12.26
+        /// last edit: 08.12.26
         /// </summary>
-        Version version = new Version( "0.3.3" );
+        Version version = new Version( "0.4.0" );
 
         readonly WindowsHello hello = new WindowsHello( );
         readonly CancellationTokenSource closing = new CancellationTokenSource( );
@@ -371,7 +371,8 @@ namespace WindowsHelloDemo
         {
             menuHello.IsEnabled = false;
             menuSignIn.IsEnabled = false;
-            menuSdk.IsEnabled = false;
+            menuSignatures.IsEnabled = false;
+            menuDebug.IsEnabled = false;
             try
             {
                 await helloCall( );
@@ -384,7 +385,8 @@ namespace WindowsHelloDemo
             {
                 menuHello.IsEnabled = true;
                 menuSignIn.IsEnabled = true;
-                menuSdk.IsEnabled = true;
+                menuSignatures.IsEnabled = true;
+                menuDebug.IsEnabled = true;
                 ShowState( );
             }
 

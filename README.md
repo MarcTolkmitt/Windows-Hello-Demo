@@ -3,7 +3,7 @@ A demo program for Windows Hello in C# ( WPF ), made from the template [EmptyWPF
 
 ## 1. Hello sign-in ( Hello-Anmeldung )
 
-The menu 'Hello sign-in' offers three variants. Every attempt signs out first, so a failed attempt never leaves an old sign-in behind. While somebody is signed in, the green area with the content is visible and the status line is green.
+The menu '1: Hello sign-in' offers three variants. Every attempt signs out first, so a failed attempt never leaves an old sign-in behind. While somebody is signed in, the green area with the content is visible and the status line is green.
 
 |Variant|What happens|What it proves|
 |-|-|-|
@@ -51,6 +51,8 @@ An example of a call worked as a lambda function.
         {
             menuHello.IsEnabled = false;
             menuSignIn.IsEnabled = false;
+            menuSignatures.IsEnabled = false;
+            menuDebug.IsEnabled = false;
             try
             {
                 await helloCall( );
@@ -63,6 +65,8 @@ An example of a call worked as a lambda function.
             {
                 menuHello.IsEnabled = true;
                 menuSignIn.IsEnabled = true;
+                menuSignatures.IsEnabled = true;
+                menuDebug.IsEnabled = true;
                 ShowState( );
             }
 
@@ -71,13 +75,15 @@ An example of a call worked as a lambda function.
 
 Here the given call the lambda function is done.
 
-## 2. The menu 'Windows Hello'
+## 2. The menu '2: Hello question'
+
+**Update 08.12.26:** the menu was called 'Windows Hello' before; every chapter now has a menu of its own with its number.
 
 The single question without a sign-in: is Hello available, ask for the finger ( 60 s ), ask with a time limit of 10 s, show a protected text only after confirmation.
 
 ## 3. Signatures ( Signieren )
 
-The menu 'Windows SDK', item '3: check signature ...', checks the Authenticode signature of a file you choose. A signature proves two things: the file is unchanged since it was signed ( the hash matches ), and who signed it ( the chain of certificates up to a root that Windows trusts ). A time stamp keeps the signature valid after the certificate has expired.
+The menu '3: Signatures (signtool)', item 'Check the signature of a file ...', checks the Authenticode signature of a file you choose. A signature proves two things: the file is unchanged since it was signed ( the hash matches ), and who signed it ( the chain of certificates up to a root that Windows trusts ). A time stamp keeps the signature valid after the certificate has expired.
 
 |The program shows|Meaning|
 |-|-|
@@ -171,7 +177,7 @@ The certificate is only for signing code, it is not a certification authority, a
 
 signtool signs with fixed arguments: SHA256, the certificate chosen by its thumbprint, no time stamp. The signed copy goes to `%LOCALAPPDATA%\Windows-Hello-Demo\signed`; the program itself stays unchanged. Started as `dotnet Windows-Hello-Demo.dll` the demo still signs its own program file, not `dotnet.exe`.
 
-The item '3c: delete the test certificate, the signed copies and the catalog' removes the certificate together with its key, the signed copies and the catalog of 3f.
+The item 'Delete the test certificate, the signed copies and the catalog' removes the certificate together with its key, the signed copies and the catalog of 3f.
 
 **Limits:** the signature is trusted on no computer, also not on this one; trust from others needs a public certificate, which costs money every year. Whether `signtool sign` goes to the internet was not measured ( the certificate names no address to fetch from, and no time stamp is asked for ).
 
@@ -197,7 +203,7 @@ The catalog is not installed in Windows ( that needs administrator rights ), it 
 
 ## 4. Debugger ( Debugger )
 
-The menu 'Windows SDK', item '4: debugger, look into a dump of this program', writes a dump of the demo itself, lets two tools look into it and deletes it again. A dump is the frozen state of a program: threads, their stacks and the memory. `cdb` from the Windows SDK is the debugger for the command line; it shows the native stacks. ClrMD ( package `Microsoft.Diagnostics.Runtime` from Microsoft ) reads the same dump in C# and names the C# methods of every thread, which `cdb` alone cannot do.
+The menu '4: Debugger (cdb, ClrMD)', item 'Look into a dump of this program', writes a dump of the demo itself, lets two tools look into it and deletes it again. A dump is the frozen state of a program: threads, their stacks and the memory. `cdb` from the Windows SDK is the debugger for the command line; it shows the native stacks. ClrMD ( package `Microsoft.Diagnostics.Runtime` from Microsoft ) reads the same dump in C# and names the C# methods of every thread, which `cdb` alone cannot do.
 
 ```c#
                 DumpReport report = await Task.Run( ( ) => DumpCheck.Run( TimeSpan.FromMinutes( 5 ) ) );
@@ -256,8 +262,8 @@ A dump that an earlier run left behind ( the program ended during the look ) is 
 - 'TestSigning' 0.1.4: the test certificate of chapter 3c, signs a copy of the program; no user interface of its own.
 - 'TestCatalog' 0.3.1: the catalog of chapter 3f; no user interface of its own.
 - 'DumpCheck' 0.2.0: dump of this program from a snapshot, `cdb` and ClrMD look into it, the dump is deleted, an old dump of an earlier run as well; no user interface of its own.
-- 'MainWindow' 0.3.3 and 'App' 0.1: the demo. All versions are shown at the start.
-- Package number 0.5.2 ( `Version` in the project file ). Every source file carries its own number in its head, also the XAML and project files.
+- 'MainWindow' 0.4.0 and 'App' 0.1: the demo, one menu for every chapter. All versions are shown at the start.
+- Package number 0.5.3 ( `Version` in the project file ). Every source file carries its own number in its head, also the XAML and project files.
 - .NET 11, `net11.0-windows10.0.26100.0` ( release 11.0.0 ). The Windows part comes from the package `Microsoft.Windows.SDK.NET.Ref`, which the .NET SDK fetches by itself.
 - Chapters 3 and 4 need the Windows SDK ( `signtool`, `makecat`, `cdb` ); without it they say so.
 - Package `Microsoft.Diagnostics.Runtime` 4.2.751201 ( release, signed by Microsoft and nuget.org ). With .NET 11 it puts these libraries into the program folder ( 3.3 MB together with ClrMD, counted in the built folder ): Azure.Core, Azure.Identity, Microsoft.Bcl.AsyncInterfaces, Microsoft.Diagnostics.NETCore.Client, Microsoft.Identity.Client, Microsoft.Identity.Client.Extensions.Msal, Microsoft.IdentityModel.Abstractions, Microsoft.Security.AntiSSRF, System.ClientModel, System.Memory.Data. Only release versions are used.
@@ -324,5 +330,6 @@ State 08.12.2026 ( chapter 4 ), same computer, without administrator rights, as 
 |a time limit below one second is named in milliseconds|test program, limit 1 ms|'1 ms'; the version before said '0 s'|
 |`cdb` and ClrMD agree on the top of the writing thread: ClrMD shows `PssCaptureSnapshot`, the first frame of `cdb` lies in `ntdll`|test program|as expected|
 |time limits of 1 ms to 5 s while `cdb` reads the dump: dump deleted, no `cdb` left|test program, six runs|deleted every time, no `cdb` left; `cdb` showed 1 to 4 lines for the same call|
+|one menu for every chapter, with its number and in order; chapter 3 holds the four signature items and not the debugger; while the dump runs all chapter menus are disabled, afterwards enabled again; the demo ends when closed|UI automation in the real demo, two runs; the same test against the version before must fail there|as expected; the version before shows 'File, Hello sign-in, Windows Hello, Windows SDK'|
 
 Not tested: closing the program while Hello asks, a refused finger up to the end, the PIN instead of the finger, a computer without Hello. Chapter 3: cancelling the file dialog, revoked or expired certificates, a computer without the Windows SDK, whether `signtool sign` goes to the internet, another computer. Chapter 4: a computer without the debugging tools, a dump while Windows Hello asks, very little free disk space, other processor types ( only x64 ).

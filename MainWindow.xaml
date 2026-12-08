@@ -1,4 +1,4 @@
-<!-- file: MainWindow.xaml, version 0.1, created on: 01.12.26, last edit: 08.12.26 -->
+<!-- file: MainWindow.xaml, version 0.1.1, created on: 01.12.26, last edit: 08.12.26 -->
 <Window x:Class="WindowsHelloDemo.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -13,7 +13,7 @@
             <MenuItem Header="_File">
                 <MenuItem Header="_Quit" Click="MenuQuit_Click"/>
             </MenuItem>
-            <MenuItem x:Name="menuSignIn" Header="Hello _sign-in">
+            <MenuItem x:Name="menuSignIn" Header="_1: Hello sign-in">
                 <MenuItem x:Name="menuV1" Header="Variant _1: confirmation" Click="MenuV1_Click"/>
                 <MenuItem x:Name="menuV2Create" Header="Variant _2: create key" Click="MenuV2Create_Click"/>
                 <MenuItem x:Name="menuV2" Header="Variant 2: sign in with _key" Click="MenuV2_Click"/>
@@ -24,18 +24,21 @@
                 <MenuItem x:Name="menuStatus" Header="S_tatus" Click="MenuStatus_Click"/>
                 <MenuItem x:Name="menuSignOut" Header="Sign _out" Click="MenuSignOut_Click"/>
             </MenuItem>
-            <MenuItem x:Name="menuHello" Header="_Windows Hello">
+            <MenuItem x:Name="menuHello" Header="_2: Hello question">
                 <MenuItem x:Name="menuAvailable" Header="Check _availability" Click="MenuAvailable_Click"/>
                 <MenuItem x:Name="menuAsk" Header="Ask for the _finger (60 s)" Click="MenuAsk_Click"/>
                 <MenuItem x:Name="menuShort" Header="Ask for the finger, time _limit 10 s" Click="MenuShort_Click"/>
                 <MenuItem x:Name="menuProtected" Header="Show _protected text" Click="MenuProtected_Click"/>
             </MenuItem>
-            <MenuItem x:Name="menuSdk" Header="Windows S_DK">
-                <MenuItem x:Name="menuSignature" Header="3: check _signature ..." Click="MenuSignature_Click"/>
+            <MenuItem x:Name="menuSignatures" Header="_3: Signatures (signtool)">
+                <MenuItem x:Name="menuSignature" Header="Check the _signature of a file ..." Click="MenuSignature_Click"/>
                 <MenuItem x:Name="menuSignCopy" Header="3c: sign a _copy of this program with a test certificate" Click="MenuSignCopy_Click"/>
                 <MenuItem x:Name="menuCatalog" Header="3f: c_atalog for this program, signed with the test certificate" Click="MenuCatalog_Click"/>
-                <MenuItem x:Name="menuSignDelete" Header="3c: d_elete the test certificate, the signed copies and the catalog" Click="MenuSignDelete_Click"/>
-                <MenuItem x:Name="menuDebugger" Header="4: _debugger, look into a dump of this program" Click="MenuDebugger_Click"/>
+                <Separator/>
+                <MenuItem x:Name="menuSignDelete" Header="_Delete the test certificate, the signed copies and the catalog" Click="MenuSignDelete_Click"/>
+            </MenuItem>
+            <MenuItem x:Name="menuDebug" Header="_4: Debugger (cdb, ClrMD)">
+                <MenuItem x:Name="menuDebugger" Header="Look into a _dump of this program" Click="MenuDebugger_Click"/>
             </MenuItem>
         </Menu>
         <Border x:Name="statusBorder" DockPanel.Dock="Bottom" Background="#FFEEEEEE" Padding="10,4">
