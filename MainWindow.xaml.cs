@@ -29,10 +29,12 @@ namespace WindowsHelloDemo
         /// created on: 01.12.26
         /// last edit: 08.12.26
         /// </summary>
-        Version version = new Version( "0.4.2" );
+        Version version = new Version( "0.4.3" );
 
         readonly WindowsHello hello = new WindowsHello( );
         readonly CancellationTokenSource closing = new CancellationTokenSource( );
+        Task? trustRun;           // chapter 3d while it runs: closing waits for it, so that the trust is removed
+        bool closeAfterTrust;
         readonly HelloSignIn signIn;
         readonly System.Windows.Threading.DispatcherTimer timer = new System.Windows.Threading.DispatcherTimer( );
         SignInKind shown = SignInKind.None;
@@ -67,6 +69,14 @@ namespace WindowsHelloDemo
         /// <param name="e">send parameter from it</param>
         private void Window_Closing( object? sender, System.ComponentModel.CancelEventArgs e )
         {
+            if ( trustRun != null && !trustRun.IsCompleted )
+            {   // chapter 3d runs: stop its waiting, close only after the trust was removed ( Windows asks )
+                e.Cancel = true;
+                closeAfterTrust = true;
+                closing.Cancel( );
+                Display( "Closing after chapter 3d has removed the trust ( Windows asks ) ..." );
+                return;
+            }   // end: chapter 3d runs
             Microsoft.Win32.SystemEvents.SessionSwitch -= SessionSwitched;
             timer.Stop( );
             signIn.SignOut( );
@@ -345,17 +355,22 @@ namespace WindowsHelloDemo
             }   // end: e.g. only the DLL was copied
             await Execute( async ( ) =>
             {
-                if ( !await Ask( "Trust a test CA for about two minutes ( CurrentUser\\Root, logged )?", 60 ) )
-                {   // without the finger nothing is trusted
+                if ( !await Ask( "Trust a test CA for about two minutes ( CurrentUser\\Root, logged )?", 60 ) || closing.IsCancellationRequested )
+                {   // without the finger nothing is trusted, nor when the window is closing
                     Display( "Nothing trusted." );
                     return;
-                }   // end: without the finger nothing is trusted
+                }   // end: without the finger nothing is trusted, nor when the window is closing
                 TrustOptions options = new TrustOptions( TestSigning.TimestampServer, TimeSpan.FromSeconds( 90 ) );
-                TrustReport report = await Task.Run( ( ) => TestAuthority.Run( program,
+                Task<TrustReport> run = Task.Run( ( ) => TestAuthority.Run( program,
                     options, line => Dispatcher.BeginInvoke( ( ) => Display( line ) ), closing.Token ) );
+                trustRun = run;
+                TrustReport report = await run;
                 foreach ( string line in TestAuthority.Describe( report ) )
                     Display( line );
             } );
+            trustRun = null;
+            if ( closeAfterTrust )
+                Close( );   // the window was asked to close while 3d ran
 
         }   // end: MenuTrustCa_Click
 

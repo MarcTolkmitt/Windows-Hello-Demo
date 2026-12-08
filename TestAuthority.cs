@@ -29,8 +29,11 @@ namespace WindowsHelloDemo
     /// ShortLife: how long the two short certificates are valid ( signed at once, checked after they expired ).
     /// ThumbprintKnown: called with the SHA-1 thumbprint of the CA before Windows is asked to trust it ( a test can recognize
     /// the dialog of Windows by it ).
+    /// RevocationUrlKnown: called with the address of the revocation list before any copy is checked ( a test can disturb
+    /// the service there, e.g. with a broken connection ).
     /// </summary>
-    public sealed record TrustOptions( string? TimestampServer, TimeSpan ShortLife, Action<string>? ThumbprintKnown = null );
+    public sealed record TrustOptions( string? TimestampServer, TimeSpan ShortLife, Action<string>? ThumbprintKnown = null,
+        Action<string>? RevocationUrlKnown = null );
 
     /// <summary>
     /// One signed copy of chapter 3d: what it shows, what was expected, what the check found.
@@ -46,9 +49,11 @@ namespace WindowsHelloDemo
     /// <summary>
     /// What chapter 3d found. Before / After: the good copy checked before the CA was trusted and after it was removed
     /// ( both must say "not trusted" ). Left: certificates of a test CA still in CurrentUser\Root at the end.
+    /// ServiceBroken: connections to the revocation list that broke before a whole request came ( the service goes on ).
     /// </summary>
     public sealed record TrustReport( string? Thumbprint, bool Trusted, bool Removed, int Left, SignatureResult? Before,
-        SignatureResult? After, IReadOnlyList<TrustCase> Cases, int ServiceRequests, IReadOnlyList<string> Log, string Text );
+        SignatureResult? After, IReadOnlyList<TrustCase> Cases, int ServiceRequests, IReadOnlyList<string> Log, string Text,
+        int ServiceBroken = 0 );
 
     /// <summary>
     /// Chapter 3d: a test CA that Windows trusts for a moment, with a log of adding and removing it.
@@ -58,12 +63,17 @@ namespace WindowsHelloDemo
     /// ( "Sicherheitswarnung", measured 08.12.26, also when it is removed ), no administrator rights.
     /// The CA issues certificates for six copies of a program: good, revoked ( in its revocation list ), revocation address
     /// without an answer, no revocation address, short-lived without and with a time stamp. The revocation list is served by a
-    /// small service on 127.0.0.1 ( measured 08.12.26: a file:// address is not fetched, Windows says "offline" ); every run has
-    /// its own address, so nothing comes from the cache of Windows.
+    /// small service on 127.0.0.1 ( measured 08.12.26: a file:// address is not fetched, Windows says "offline" ). Every run
+    /// has its own CA and address, so nothing comes from the cache of Windows of an earlier run; within a run Windows takes the
+    /// list of the same issuer it already has ( see below, the order of the checks ). A connection that breaks does not stop
+    /// the service ( review 08.12.26 ).
     /// Measured 08.12.26: before the trust and after its removal Windows cannot build the chain at all ( "incomplete",
     /// the CA exists nowhere else ). "Offline" and "no address" stay "valid" for WinVerifyTrust: the Authenticode settings of
     /// this computer ( Software Publishing State 0x23C00 ) let an unknown revocation status pass; the report per certificate
-    /// ( 3b ) shows them. Windows takes a revocation list of the same issuer it already has, so those two are checked first.
+    /// ( 3b ) shows them ( assumed: the flags "offline ok" in that value; not checked by changing it ). Windows takes a
+    /// revocation list of the same issuer it already has, so those two are checked first.
+    /// The trust is removed in every case in which Run comes to its end; the program must not end before ( MainWindow waits when
+    /// it is closed ). Killed from outside, the CA stays trusted until the next run or "Delete" ( one hour at most, no key ).
     /// Log: TrustLogFile, only appended, one line per adding, removing, check of the removal and left-over removed.
     /// Order of Run: remove left-overs, CA and certificates, sign the copies, check the good copy ( not trusted ), trust, check
     /// all copies, wait until the short ones expired and check them, remove the trust ( also on error ), check the removal and
@@ -76,7 +86,7 @@ namespace WindowsHelloDemo
     public static class TestAuthority
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.1";
+        public static readonly string version = "0.1.1";
 
         /// <summary>start of the subject of every test CA</summary>
         public const string CaSubject = "CN=Windows-Hello-Demo test CA";
@@ -195,6 +205,7 @@ namespace WindowsHelloDemo
                 service = new CrlService( ca );
                 string goodUrl = service.Url( run );
                 string deadUrl = $"http://127.0.0.1:{CrlService.FreePort( )}/{run}.crl";
+                options.RevocationUrlKnown?.Invoke( goodUrl );
 
                 DateTimeOffset shortEnd = now + options.ShortLife;
                 // offline and no-address first: Windows takes a revocation list of the same issuer that it already has, also for
@@ -304,7 +315,7 @@ namespace WindowsHelloDemo
                 caPublic?.Dispose( );
             }
             return ( new TrustReport( thumbprint, trusted, removed, left, before, after, cases, service?.Requests ?? 0, log,
-                notes.Count == 0 ? "ok" : string.Join( "; ", notes ) ) );
+                notes.Count == 0 ? "ok" : string.Join( "; ", notes ), service?.Broken ?? 0 ) );
 
         }   // end: TrustReport Run
 
@@ -315,7 +326,7 @@ namespace WindowsHelloDemo
         {
             foreach ( TrustCase c in report.Cases )
                 yield return ( $"{c.Name}: {( c.AsExpected ? "as expected" : "NOT as expected" )} ( {c.Result?.State}, 0x{c.Result?.Code ?? 0:X8}; expected {c.Expected}, 0x{c.ExpectedCode:X8}{( c.ExpectedDetail == null ? "" : ", Windows reports '" + c.ExpectedDetail + "'" )} )." );
-            yield return ( $"Before the trust: {report.Before?.State}; after the removal: {report.After?.State}; test CA left in CurrentUser\\Root: {report.Left}; requests for the revocation list: {report.ServiceRequests}." );
+            yield return ( $"Before the trust: {report.Before?.State}; after the removal: {report.After?.State}; test CA left in CurrentUser\\Root: {report.Left}; requests for the revocation list: {report.ServiceRequests}{( report.ServiceBroken > 0 ? $", broken connections: {report.ServiceBroken}" : "" )}." );
             yield return ( $"Log: {TrustLogFile}" );
             foreach ( string line in report.Log )
                 yield return ( "   " + line );
@@ -471,9 +482,13 @@ namespace WindowsHelloDemo
             volatile byte[ ] crl;
             int number = 1;
             int requests;
+            int broken;
 
             /// <summary>requests so far</summary>
             public int Requests => Volatile.Read( ref requests );
+
+            /// <summary>connections that broke or closed before a whole request came, so far</summary>
+            public int Broken => Volatile.Read( ref broken );
 
             public CrlService( X509Certificate2 ca )
             {
@@ -517,22 +532,39 @@ namespace WindowsHelloDemo
                     while ( true )
                     {   // one answer per connection
                         using TcpClient client = listener.AcceptTcpClient( );
-                        using NetworkStream stream = client.GetStream( );
-                        stream.ReadTimeout = 5000;
-                        byte[ ] buffer = new byte[ 4096 ];
-                        int total = 0;
-                        int read;
-                        while ( total < buffer.Length && ( read = stream.Read( buffer, total, buffer.Length - total ) ) > 0 )
-                        {   // the request ends with an empty line
-                            total += read;
-                            if ( Encoding.ASCII.GetString( buffer, 0, total ).Contains( "\r\n\r\n", StringComparison.Ordinal ) )
-                                break;
-                        }   // end: the request ends with an empty line
-                        Interlocked.Increment( ref requests );
-                        byte[ ] body = crl;
-                        byte[ ] head = Encoding.ASCII.GetBytes( $"HTTP/1.1 200 OK\r\nContent-Type: application/pkix-crl\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n" );
-                        stream.Write( head, 0, head.Length );
-                        stream.Write( body, 0, body.Length );
+                        try
+                        {
+                            using NetworkStream stream = client.GetStream( );
+                            stream.ReadTimeout = 5000;
+                            stream.WriteTimeout = 5000;
+                            byte[ ] buffer = new byte[ 4096 ];
+                            int total = 0;
+                            int read;
+                            bool complete = false;
+                            while ( total < buffer.Length && ( read = stream.Read( buffer, total, buffer.Length - total ) ) > 0 )
+                            {   // the request ends with an empty line
+                                total += read;
+                                if ( Encoding.ASCII.GetString( buffer, 0, total ).Contains( "\r\n\r\n", StringComparison.Ordinal ) )
+                                {
+                                    complete = true;
+                                    break;
+                                }
+                            }   // end: the request ends with an empty line
+                            if ( !complete )
+                            {   // closed or broken before the request was complete: no answer, the next connection counts
+                                Interlocked.Increment( ref broken );
+                                continue;
+                            }   // end: closed or broken before the request was complete
+                            Interlocked.Increment( ref requests );
+                            byte[ ] body = crl;
+                            byte[ ] head = Encoding.ASCII.GetBytes( $"HTTP/1.1 200 OK\r\nContent-Type: application/pkix-crl\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n" );
+                            stream.Write( head, 0, head.Length );
+                            stream.Write( body, 0, body.Length );
+                        }
+                        catch ( IOException )
+                        {   // one connection broke ( reset, time limit ): the service goes on ( review Q3, 08.12.26 )
+                            Interlocked.Increment( ref broken );
+                        }   // end: one connection broke
                     }   // end: one answer per connection
                 }
                 catch ( Exception error ) when ( error is SocketException || error is IOException || error is ObjectDisposedException || error is InvalidOperationException )
