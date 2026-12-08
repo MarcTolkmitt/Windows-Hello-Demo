@@ -167,6 +167,8 @@ So 'not measured' above is settled for the demo; signtool fetches the revocation
 
 The item '3b: check a file online, with revocation ...' checks like the item above and also asks whether a certificate of the chain was revoked. What Windows has not stored yet it fetches from the addresses named in the certificates ( OCSP or a revocation list, port 80 ); the demo itself sends nothing.
 
+**Update 08.12.26, measured:** "the demo itself sends nothing" is too short. Windows fetches inside the process of the demo ( two or three connections of this process were counted ); what goes out is the question for the certificates, nothing of the file.
+
 ```c#
             if ( online )
             {   // chapter 3b: revocation of the whole chain, fetched from the internet if Windows has not stored it
@@ -177,14 +179,33 @@ The item '3b: check a file online, with revocation ...' checks like the item abo
 
 |The program shows|Meaning|
 |-|-|
-|valid ... Besides: the revocation of the whole chain was checked: not revoked|signature valid and no certificate of the chain revoked|
-|NOT checked, the revocation status could not be fetched|offline, or the server does not answer|
-|NOT checked, the revocation status cannot be checked for this certificate|the certificate names no address|
+|valid ... Besides: the revocation was checked for all 3 certificates below the root: not revoked|signature valid, and Windows reports every certificate below the root as checked and not revoked|
+|valid ... Besides: the revocation was NOT confirmed: checked for 1 of 2 certificates below the root ( ... )|Windows says 'valid' although it could not check every certificate; the brackets say which and why|
+|NOT checked, the revocation status could not be fetched|offline, or the server does not answer ( not produced yet )|
+|NOT checked, the revocation status cannot be checked for this certificate|the certificate names no address ( not produced yet )|
+
+**Update 08.12.26 ( R10b ):** the sentence after 'Besides' no longer says what was asked for, but what Windows reports for each certificate: every element of the chain carries a revocation info when Windows checked it.
+
+```c#
+                if ( revocation == IntPtr.Zero )
+                    state = "no revocation info";
+                else
+                {   // CERT_REVOCATION_INFO.dwRevocationResult
+                    int result = Marshal.ReadInt32( revocation, 4 );
+                    if ( result == 0 )
+                        checkedCount++;
+                    state = result == 0 ? "checked, not revoked" : $"result 0x{result:X8}";
+                }   // end: CERT_REVOCATION_INFO.dwRevocationResult
+```
+
+Measured with three chains: without the online check Windows reports 0 of 3 certificates checked, with it 3 of 3 ( also when the answers were already stored, then without a connection ). A program signed in 2015 whose certificate expired in 2016 but carries a time stamp is 'valid' for WinVerifyTrust, although for its own certificate Windows reports `0x80092013` ( revocation status could not be fetched ) and only the certificate above it was checked; the demo shows 'NOT confirmed: checked for 1 of 2'. Why Windows lets that pass is not known ( assumed: the time stamp ). Before this change the demo said 'checked: not revoked' here.
+
+The online check also covers the chain of the time stamp: for the program of Acer Windows fetched the revocation list of the time stamp authority of GlobalSign ( `gstimestampingg2.crl` ). The note counts only the chain of the signer.
 |not trusted, not signed, changed|as above, nothing beside it|
 
 Measured 08.12.26 with a program signed by Acer ( GlobalSign ): the first check took 1.1 s, two connections of the demo, four answers fetched ( two revocation lists, two OCSP answers ); the second check 4 ms without a connection.
 
-**Limits:** a revoked certificate was not at hand, so 'revoked' was never shown. The sentence 'was checked: not revoked' is added by the demo whenever the online check says 'valid'; that Windows really asked was shown only by watching the network ( a test version without the revocation flags still printed the sentence and was caught only there ). 'Offline' was not tested.
+**Limits:** a revoked certificate was not at hand, so 'revoked' was never shown. The sentence 'was checked: not revoked' is added by the demo whenever the online check says 'valid'; that Windows really asked was shown only by watching the network ( a test version without the revocation flags still printed the sentence and was caught only there ). 'Offline' was not tested. **Update 08.12.26 ( R10b ):** the sentence now follows what Windows reports per certificate ( above ); the test version without the revocation flags now fails at the sentence itself. 'Revoked' and 'offline' are still not produced.
 
 ```c#
             SignatureResult own = Check( tool );
@@ -336,12 +357,12 @@ A dump that an earlier run left behind ( the program ended during the look ) is 
 
 - 'WindowsHello' 0.1.2: asks Windows Hello, no user interface of its own, one question at a time.
 - 'HelloSignIn' 0.1.4: the three variants.
-- 'SignatureCheck' 0.3.2: checks signatures with WinVerifyTrust, from stored data only or online with revocation ( 3b ), also against one given catalog, names a second answer for the same file ( catalog and own signature ), runs the tools of the Windows SDK with a time limit; no user interface of its own.
+- 'SignatureCheck' 0.3.3: checks signatures with WinVerifyTrust, from stored data only or online with revocation ( 3b, says per certificate what Windows reports ), also against one given catalog, names a second answer for the same file ( catalog and own signature ), runs the tools of the Windows SDK with a time limit; no user interface of its own.
 - 'TestSigning' 0.2.0: the test certificate of chapter 3c, signs a copy of the program, with a time stamp in 3e; no user interface of its own.
 - 'TestCatalog' 0.3.1: the catalog of chapter 3f; no user interface of its own.
 - 'DumpCheck' 0.2.0: dump of this program from a snapshot, `cdb` and ClrMD look into it, the dump is deleted, an old dump of an earlier run as well; no user interface of its own.
 - 'MainWindow' 0.4.1 and 'App' 0.1: the demo, one menu for every chapter. All versions are shown at the start.
-- Package number 0.5.5 ( `Version` in the project file ). Every source file carries its own number in its head, also the XAML and project files.
+- Package number 0.5.6 ( `Version` in the project file ). Every source file carries its own number in its head, also the XAML and project files.
 - .NET 11, `net11.0-windows10.0.26100.0` ( release 11.0.0 ). The Windows part comes from the package `Microsoft.Windows.SDK.NET.Ref`, which the .NET SDK fetches by itself.
 - Chapters 3 and 4 need the Windows SDK ( `signtool`, `makecat`, `cdb` ); without it they say so.
 - Package `Microsoft.Diagnostics.Runtime` 4.2.751201 ( release, signed by Microsoft and nuget.org ). With .NET 11 it puts these libraries into the program folder ( 3.3 MB together with ClrMD, counted in the built folder ): Azure.Core, Azure.Identity, Microsoft.Bcl.AsyncInterfaces, Microsoft.Diagnostics.NETCore.Client, Microsoft.Identity.Client, Microsoft.Identity.Client.Extensions.Msal, Microsoft.IdentityModel.Abstractions, Microsoft.Security.AntiSSRF, System.ClientModel, System.Memory.Data. Only release versions are used.
@@ -408,6 +429,7 @@ State 04.12.2026 to 08.12.2026 ( chapters 3c and 3f ), same computer, without ad
 |3b: a signed program of another company ( stored check without the network, online with network and fetched answers, second time without ), an unsigned program ( no 'checked' ), the test copy ( 'not trusted', no 'checked' )|test program watching the network; the same test against a version without the revocation flags must fail there|as expected; that version still says 'checked' and fails only at the network|
 |3e: time stamp of today in the check, copy `-stamped`, one connection of signtool to port 80; an address where nothing answers: clear message, 'not signed'; 3c still without time stamp and connection|test program watching the network; the same test against a version without `/tr` must fail there|as expected; that version fails at 5 checks|
 |3b and 3e in the menu: three files through the real file dialog with 3b ( another company, a file of Windows in a catalog, the test copy ), 3e after 3c, delete removes both copies|UI automation, without administrator rights; the same test against the version before must fail there|as expected; the version before fails at the missing item 3e|
+|3b reports per certificate ( R10b ): without the online check 0 checked, with it all ( DigiCert chain of Adobe, also from stored answers ); a certificate expired in 2016 with a time stamp: 'valid', but 'NOT confirmed', `0x80092013` for its own certificate|test program, the end of validity read independently of the demo; the same test against a version without the revocation flags must fail there|as expected; that version now fails at the sentence ( 4 checks ), not only at the network|
 
 State 08.12.2026 ( chapter 4 ), same computer, without administrator rights, as a scheduled task of a normal user.
 

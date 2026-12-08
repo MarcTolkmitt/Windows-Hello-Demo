@@ -42,9 +42,13 @@ namespace WindowsHelloDemo
     /// Result of a signature check: only State == Valid counts as signed, Text explains every case.
     /// Catalog: the file carries no signature itself, a signed catalog of Windows lists its hash.
     /// Note: a second answer for the same file, e.g. the catalog besides the embedded signature, or null.
+    /// RevocationChecked / RevocationBelowRoot: certificates of the signer's chain below the root whose revocation Windows
+    /// reports as checked and not revoked ( pRevocationInfo of the chain element ), and how many there are;
+    /// RevocationDetail: per certificate its name and what Windows reports.
     /// </summary>
     public sealed record SignatureResult( SignatureState State, string Text, bool Catalog,
-        string? Signer, string? Issuer, int ChainLength, DateTime? TimeStamp, int Code, string? Note = null )
+        string? Signer, string? Issuer, int ChainLength, DateTime? TimeStamp, int Code, string? Note = null,
+        int RevocationChecked = 0, int RevocationBelowRoot = 0, string? RevocationDetail = null )
     {
         /// <summary>true only for a valid signature</summary>
         public bool Valid => State == SignatureState.Valid;
@@ -61,7 +65,9 @@ namespace WindowsHelloDemo
     /// Check( path ): revocation is not checked; Windows is told to use only stored data instead of the internet
     /// ( WTD_CACHE_ONLY_URL_RETRIEVAL; measured 08.12.26: no connection and no fetch, also for chains whose revocation status
     /// was not stored, while signtool verify /pa fetched the OCSP answers of the whole chain for the same files ).
-    /// Check( path, true ), chapter 3b: revocation of the whole chain, fetched from the internet if it is not stored.
+    /// Check( path, true ), chapter 3b: revocation of the whole chain, fetched from the internet if it is not stored. The note
+    /// says what Windows reports for each certificate below the root ( revocation info of the chain element ), not only that
+    /// the check was asked for ( R10b: a version without the revocation flags printed "checked" all the same ).
     /// signtool runs only from the folder of the Windows SDK and only after its own signature was found valid; one way for
     /// every call ( RunTool ): time limit, stop with children, check that it is gone.
     /// CheckInCatalog checks a file against one given catalog file ( chapter 3f ), not against the catalogs of Windows.
@@ -77,7 +83,7 @@ namespace WindowsHelloDemo
     public static class SignatureCheck
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.3.2";
+        public static readonly string version = "0.3.3";
 
         // results of WinVerifyTrust
         const int TRUST_E_NOSIGNATURE = unchecked( ( int ) 0x800B0100 );
@@ -129,10 +135,12 @@ namespace WindowsHelloDemo
         {
             SignatureResult result = CheckCore( path, online );
             if ( online && result.State == SignatureState.Valid )
-            {   // say that the revocation was checked
-                string checkedText = "the revocation of the whole chain was checked: not revoked";
+            {   // say what Windows reports about the revocation, not what was asked for ( R10b )
+                string checkedText = result.RevocationBelowRoot > 0 && result.RevocationChecked == result.RevocationBelowRoot
+                    ? $"the revocation was checked for all {result.RevocationBelowRoot} certificates below the root: not revoked"
+                    : $"the revocation was NOT confirmed: checked for {result.RevocationChecked} of {result.RevocationBelowRoot} certificates below the root ( {result.RevocationDetail} )";
                 result = result with { Note = result.Note == null ? checkedText : result.Note + "; " + checkedText };
-            }   // end: say that the revocation was checked
+            }   // end: say what Windows reports about the revocation
             return ( result );
 
         }   // end: SignatureResult Check
@@ -492,7 +500,8 @@ namespace WindowsHelloDemo
         /// <summary>
         /// signer as read from the state of WinVerifyTrust
         /// </summary>
-        readonly record struct SignerData( string? Signer, string? Issuer, int ChainLength, DateTime? TimeStamp );
+        readonly record struct SignerData( string? Signer, string? Issuer, int ChainLength, DateTime? TimeStamp,
+            int RevocationChecked = 0, int RevocationBelowRoot = 0, string? RevocationDetail = null );
 
         /// <summary>
         /// checks the signature embedded in the file
@@ -677,9 +686,53 @@ namespace WindowsHelloDemo
                 if ( ticks > 0 )
                     timeStamp = DateTime.FromFileTimeUtc( ticks );
             }   // end: the time stamp is a counter signature
-            return ( new SignerData( name, issuer, ( int ) signer.csCertChain, timeStamp ) );
+            ( int revocationChecked, int belowRoot, string? detail ) = RevocationOfChain( signer.pChainContext );
+            return ( new SignerData( name, issuer, ( int ) signer.csCertChain, timeStamp, revocationChecked, belowRoot, detail ) );
 
         }   // end: SignerData ReadSigner
+
+        /// <summary>
+        /// counts the certificates below the root of the first simple chain and those whose element carries a revocation
+        /// info with result 0 ( checked, not revoked ); CERT_CHAIN_CONTEXT, CERT_SIMPLE_CHAIN, CERT_CHAIN_ELEMENT, x64 layout
+        /// </summary>
+        static ( int checkedCount, int belowRoot, string? detail ) RevocationOfChain( IntPtr chainContext )
+        {
+            if ( chainContext == IntPtr.Zero || Marshal.ReadInt32( chainContext, 12 ) < 1 )
+                return ( 0, 0, null );
+            IntPtr simple = Marshal.ReadIntPtr( Marshal.ReadIntPtr( chainContext, 16 ) );
+            int elements = Marshal.ReadInt32( simple, 12 );
+            IntPtr elementArray = Marshal.ReadIntPtr( simple, 16 );
+            int checkedCount = 0;
+            List<string> parts = new List<string>( );
+            for ( int i = 0; i < elements - 1; i++ )
+            {   // the last element is the root
+                IntPtr element = Marshal.ReadIntPtr( elementArray, i * IntPtr.Size );
+                IntPtr certificate = Marshal.ReadIntPtr( element, 8 );
+                uint errorStatus = ( uint ) Marshal.ReadInt32( element, 16 );
+                IntPtr revocation = Marshal.ReadIntPtr( element, 24 );
+                string name = "?";
+                if ( certificate != IntPtr.Zero )
+                {   // name of the certificate of this element
+                    using X509Certificate2 x = new X509Certificate2( certificate );
+                    name = x.GetNameInfo( X509NameType.SimpleName, false );
+                }   // end: name of the certificate of this element
+                string state;
+                if ( revocation == IntPtr.Zero )
+                    state = "no revocation info";
+                else
+                {   // CERT_REVOCATION_INFO.dwRevocationResult
+                    int result = Marshal.ReadInt32( revocation, 4 );
+                    if ( result == 0 )
+                        checkedCount++;
+                    state = result == 0 ? "checked, not revoked" : $"result 0x{result:X8}";
+                }   // end: CERT_REVOCATION_INFO.dwRevocationResult
+                if ( errorStatus != 0 )
+                    state += $", chain status 0x{errorStatus:X}";
+                parts.Add( name + ": " + state );
+            }   // end: the last element is the root
+            return ( checkedCount, Math.Max( 0, elements - 1 ), parts.Count == 0 ? null : string.Join( " | ", parts ) );
+
+        }   // end: ( int, int, string? ) RevocationOfChain
 
         /// <summary>
         /// result code of WinVerifyTrust in words
@@ -702,7 +755,8 @@ namespace WindowsHelloDemo
                 CRYPT_E_NO_REVOCATION_CHECK => ( SignatureState.Error, "NOT checked, the revocation status cannot be checked for this certificate" ),
                 _ => ( SignatureState.Error, $"NOT valid, error 0x{code:X8}" )
             };   // end: result in words
-            return ( new SignatureResult( state, text, catalog, signer.Signer, signer.Issuer, signer.ChainLength, signer.TimeStamp, code ) );
+            return ( new SignatureResult( state, text, catalog, signer.Signer, signer.Issuer, signer.ChainLength, signer.TimeStamp, code,
+                null, signer.RevocationChecked, signer.RevocationBelowRoot, signer.RevocationDetail ) );
 
         }   // end: SignatureResult Result
 
