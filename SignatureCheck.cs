@@ -67,7 +67,9 @@ namespace WindowsHelloDemo
     /// was not stored, while signtool verify /pa fetched the OCSP answers of the whole chain for the same files ).
     /// Check( path, true ), chapter 3b: revocation of the whole chain, fetched from the internet if it is not stored. The note
     /// says what Windows reports for each certificate below the root ( revocation info of the chain element ), not only that
-    /// the check was asked for ( R10b: a version without the revocation flags printed "checked" all the same ).
+    /// the check was asked for ( R10b: a version without the revocation flags printed "checked" all the same ). Counted is
+    /// the first simple chain; a signer that is a trusted root itself gets its own sentence ( R11 ). The chain is read with
+    /// declared structures, for 32 and 64 bit ( R11; measured only with 64 bit ).
     /// signtool runs only from the folder of the Windows SDK and only after its own signature was found valid; one way for
     /// every call ( RunTool ): time limit, stop with children, check that it is gone.
     /// CheckInCatalog checks a file against one given catalog file ( chapter 3f ), not against the catalogs of Windows.
@@ -83,7 +85,7 @@ namespace WindowsHelloDemo
     public static class SignatureCheck
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.3.3";
+        public static readonly string version = "0.3.4";
 
         // results of WinVerifyTrust
         const int TRUST_E_NOSIGNATURE = unchecked( ( int ) 0x800B0100 );
@@ -136,14 +138,26 @@ namespace WindowsHelloDemo
             SignatureResult result = CheckCore( path, online );
             if ( online && result.State == SignatureState.Valid )
             {   // say what Windows reports about the revocation, not what was asked for ( R10b )
-                string checkedText = result.RevocationBelowRoot > 0 && result.RevocationChecked == result.RevocationBelowRoot
-                    ? $"the revocation was checked for all {result.RevocationBelowRoot} certificates below the root: not revoked"
-                    : $"the revocation was NOT confirmed: checked for {result.RevocationChecked} of {result.RevocationBelowRoot} certificates below the root ( {result.RevocationDetail} )";
+                string checkedText = RevocationNote( result );
                 result = result with { Note = result.Note == null ? checkedText : result.Note + "; " + checkedText };
             }   // end: say what Windows reports about the revocation
             return ( result );
 
         }   // end: SignatureResult Check
+
+        /// <summary>
+        /// the sentence about the revocation of a valid result of the online check; a signer that is a root itself has no
+        /// certificate below the root, Windows does not check the revocation of a root ( R11, P2 )
+        /// </summary>
+        internal static string RevocationNote( SignatureResult result )
+        {
+            if ( result.RevocationBelowRoot == 0 && result.ChainLength == 1 )
+                return ( "the signer is a trusted root itself; Windows does not check the revocation of a root" );
+            return ( result.RevocationBelowRoot > 0 && result.RevocationChecked == result.RevocationBelowRoot
+                ? $"the revocation was checked for all {result.RevocationBelowRoot} certificates below the root: not revoked"
+                : $"the revocation was NOT confirmed: checked for {result.RevocationChecked} of {result.RevocationBelowRoot} certificates below the root ( {result.RevocationDetail ?? "no chain"} )" );
+
+        }   // end: string RevocationNote
 
         static SignatureResult CheckCore( string path, bool online )
         {
@@ -693,23 +707,26 @@ namespace WindowsHelloDemo
 
         /// <summary>
         /// counts the certificates below the root of the first simple chain and those whose element carries a revocation
-        /// info with result 0 ( checked, not revoked ); CERT_CHAIN_CONTEXT, CERT_SIMPLE_CHAIN, CERT_CHAIN_ELEMENT, x64 layout
+        /// info with result 0 ( checked, not revoked ); further simple chains ( through a trust list ) are not counted.
+        /// The structures are read with their declarations, so the layout fits 32 and 64 bit ( R11, P1; before: x64 offsets )
         /// </summary>
         static ( int checkedCount, int belowRoot, string? detail ) RevocationOfChain( IntPtr chainContext )
         {
-            if ( chainContext == IntPtr.Zero || Marshal.ReadInt32( chainContext, 12 ) < 1 )
+            if ( chainContext == IntPtr.Zero )
                 return ( 0, 0, null );
-            IntPtr simple = Marshal.ReadIntPtr( Marshal.ReadIntPtr( chainContext, 16 ) );
-            int elements = Marshal.ReadInt32( simple, 12 );
-            IntPtr elementArray = Marshal.ReadIntPtr( simple, 16 );
+            CERT_CHAIN_CONTEXT context = Marshal.PtrToStructure<CERT_CHAIN_CONTEXT>( chainContext );
+            if ( context.cChain < 1 || context.rgpChain == IntPtr.Zero )
+                return ( 0, 0, null );
+            CERT_SIMPLE_CHAIN simple = Marshal.PtrToStructure<CERT_SIMPLE_CHAIN>( Marshal.ReadIntPtr( context.rgpChain ) );
+            int elements = ( int ) simple.cElement;
             int checkedCount = 0;
             List<string> parts = new List<string>( );
             for ( int i = 0; i < elements - 1; i++ )
             {   // the last element is the root
-                IntPtr element = Marshal.ReadIntPtr( elementArray, i * IntPtr.Size );
-                IntPtr certificate = Marshal.ReadIntPtr( element, 8 );
-                uint errorStatus = ( uint ) Marshal.ReadInt32( element, 16 );
-                IntPtr revocation = Marshal.ReadIntPtr( element, 24 );
+                CERT_CHAIN_ELEMENT element = Marshal.PtrToStructure<CERT_CHAIN_ELEMENT>( Marshal.ReadIntPtr( simple.rgpElement, i * IntPtr.Size ) );
+                IntPtr certificate = element.pCertContext;
+                uint errorStatus = element.TrustStatus.dwErrorStatus;
+                IntPtr revocation = element.pRevocationInfo;
                 string name = "?";
                 if ( certificate != IntPtr.Zero )
                 {   // name of the certificate of this element
@@ -721,7 +738,7 @@ namespace WindowsHelloDemo
                     state = "no revocation info";
                 else
                 {   // CERT_REVOCATION_INFO.dwRevocationResult
-                    int result = Marshal.ReadInt32( revocation, 4 );
+                    int result = ( int ) Marshal.PtrToStructure<CERT_REVOCATION_INFO>( revocation ).dwRevocationResult;
                     if ( result == 0 )
                         checkedCount++;
                     state = result == 0 ? "checked, not revoked" : $"result 0x{result:X8}";
@@ -832,6 +849,48 @@ namespace WindowsHelloDemo
             public IntPtr pasCounterSigners;
             public IntPtr pChainContext;
         }   // end: CRYPT_PROVIDER_SGNR
+
+        // chain structures of crypt32 ( wincrypt.h ), only the first fields are read ( R11, P1 )
+        [StructLayout( LayoutKind.Sequential )]
+        struct CERT_TRUST_STATUS
+        {
+            public uint dwErrorStatus;
+            public uint dwInfoStatus;
+        }   // end: CERT_TRUST_STATUS
+
+        [StructLayout( LayoutKind.Sequential )]
+        struct CERT_CHAIN_CONTEXT
+        {
+            public uint cbSize;
+            public CERT_TRUST_STATUS TrustStatus;
+            public uint cChain;
+            public IntPtr rgpChain;
+        }   // end: CERT_CHAIN_CONTEXT
+
+        [StructLayout( LayoutKind.Sequential )]
+        struct CERT_SIMPLE_CHAIN
+        {
+            public uint cbSize;
+            public CERT_TRUST_STATUS TrustStatus;
+            public uint cElement;
+            public IntPtr rgpElement;
+        }   // end: CERT_SIMPLE_CHAIN
+
+        [StructLayout( LayoutKind.Sequential )]
+        struct CERT_CHAIN_ELEMENT
+        {
+            public uint cbSize;
+            public IntPtr pCertContext;
+            public CERT_TRUST_STATUS TrustStatus;
+            public IntPtr pRevocationInfo;
+        }   // end: CERT_CHAIN_ELEMENT
+
+        [StructLayout( LayoutKind.Sequential )]
+        struct CERT_REVOCATION_INFO
+        {
+            public uint cbSize;
+            public uint dwRevocationResult;
+        }   // end: CERT_REVOCATION_INFO
 
         // only the first fields are read
         [StructLayout( LayoutKind.Sequential )]

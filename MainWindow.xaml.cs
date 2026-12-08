@@ -29,7 +29,7 @@ namespace WindowsHelloDemo
         /// created on: 01.12.26
         /// last edit: 08.12.26
         /// </summary>
-        Version version = new Version( "0.4.1" );
+        Version version = new Version( "0.4.2" );
 
         readonly WindowsHello hello = new WindowsHello( );
         readonly CancellationTokenSource closing = new CancellationTokenSource( );
@@ -53,7 +53,10 @@ namespace WindowsHelloDemo
             timer.Start( );
 
             Display( "Init ... ok" );
-            Display( $"Windows-Hello-Demo {version}, App {App.version}, WindowsHello {WindowsHello.version}, HelloSignIn {HelloSignIn.version}, SignatureCheck {SignatureCheck.version}, TestSigning {TestSigning.version}, TestCatalog {TestCatalog.version}, DumpCheck {DumpCheck.version}" );
+            Display( $"Windows-Hello-Demo {version}, App {App.version}, WindowsHello {WindowsHello.version}, HelloSignIn {HelloSignIn.version}, SignatureCheck {SignatureCheck.version}, TestSigning {TestSigning.version}, TestAuthority {TestAuthority.version}, TestCatalog {TestCatalog.version}, DumpCheck {DumpCheck.version}" );
+            ( int leftRoots, int leftLeaves ) = TestAuthority.Leftovers( );
+            if ( leftRoots + leftLeaves > 0 )
+                Display( $"Left over from chapter 3d: {leftRoots} test CA in CurrentUser\\Root, {leftLeaves} certificates; 3d or Delete removes them ( log: {TestAuthority.TrustLogFile} )." );
 
         }   // end: public MainWindow
 
@@ -329,6 +332,34 @@ namespace WindowsHelloDemo
         }   // end: MenuSignCopy_Click
 
         /// <summary>
+        /// handler function -> chapter 3d: after the finger, a test CA is trusted for a moment ( Windows asks, logged ), six
+        /// copies of this program signed by it are checked, the trust is removed again ( Windows asks again )
+        /// </summary>
+        private async void MenuTrustCa_Click( object sender, RoutedEventArgs e )
+        {
+            string? program = TestSigning.OwnProgram( );
+            if ( program == null )
+            {   // e.g. only the DLL was copied
+                Display( $"Not started: no program file next to the program ( {AppContext.BaseDirectory} )." );
+                return;
+            }   // end: e.g. only the DLL was copied
+            await Execute( async ( ) =>
+            {
+                if ( !await Ask( "Trust a test CA for about two minutes ( CurrentUser\\Root, logged )?", 60 ) )
+                {   // without the finger nothing is trusted
+                    Display( "Nothing trusted." );
+                    return;
+                }   // end: without the finger nothing is trusted
+                TrustOptions options = new TrustOptions( TestSigning.TimestampServer, TimeSpan.FromSeconds( 90 ) );
+                TrustReport report = await Task.Run( ( ) => TestAuthority.Run( program,
+                    options, line => Dispatcher.BeginInvoke( ( ) => Display( line ) ), closing.Token ) );
+                foreach ( string line in TestAuthority.Describe( report ) )
+                    Display( line );
+            } );
+
+        }   // end: MenuTrustCa_Click
+
+        /// <summary>
         /// handler function -> chapter 3e: signs a copy of this program with the test certificate and a time stamp of
         /// TimestampServer ( internet: only the hash of the signature goes there ) and checks it
         /// </summary>
@@ -385,6 +416,8 @@ namespace WindowsHelloDemo
                 Display( $"Signed copies: {copies} removed ( {copyNote} )." );
                 ( int catalogFiles, string catalogNote ) = await Task.Run( ( ) => TestCatalog.Delete( ) );
                 Display( $"Catalog: {catalogFiles} files removed ( {catalogNote} )." );
+                ( int authority, string authorityNote ) = await Task.Run( ( ) => TestAuthority.RemoveLeftovers( ) );
+                Display( $"Left over from 3d: {authority} removed ( {authorityNote} )." );
             } );
 
         }   // end: MenuSignDelete_Click

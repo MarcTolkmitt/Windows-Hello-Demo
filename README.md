@@ -184,6 +184,8 @@ The item '3b: check a file online, with revocation ...' checks like the item abo
 |NOT checked, the revocation status could not be fetched|offline, or the server does not answer ( not produced yet )|
 |NOT checked, the revocation status cannot be checked for this certificate|the certificate names no address ( not produced yet )|
 
+**Update 08.12.26 ( R11, measured with 3d ):** the last two rows do not appear on this computer. Offline and 'no address' come back 'valid' from WinVerifyTrust, and the sentence after 'Besides' says 'NOT confirmed' with the result `0x80092013` ( offline ) or `0x80092012` ( no address ). The reason is a setting of Windows: the Authenticode settings of the user ( `Software Publishing`, `State` = `0x23C00`, the default here ) let an unknown revocation status pass. A revoked certificate shows 'NOT valid, revoked' ( `0x800B010C` ).
+
 **Update 08.12.26 ( R10b ):** the sentence after 'Besides' no longer says what was asked for, but what Windows reports for each certificate: every element of the chain carries a revocation info when Windows checked it.
 
 ```c#
@@ -200,12 +202,14 @@ The item '3b: check a file online, with revocation ...' checks like the item abo
 
 Measured with three chains: without the online check Windows reports 0 of 3 certificates checked, with it 3 of 3 ( also when the answers were already stored, then without a connection ). A program signed in 2015 whose certificate expired in 2016 but carries a time stamp is 'valid' for WinVerifyTrust, although for its own certificate Windows reports `0x80092013` ( revocation status could not be fetched ) and only the certificate above it was checked; the demo shows 'NOT confirmed: checked for 1 of 2'. Why Windows lets that pass is not known ( assumed: the time stamp ). Before this change the demo said 'checked: not revoked' here.
 
+**Update 08.12.26 ( R11 ):** 'four chains', not three: the Adobe chain was measured as well. The assumption 'the time stamp' is probably wrong: with 3d a certificate without a time stamp whose revocation could not be fetched was 'valid' as well; the setting named above ( `State` `0x23C00` ) explains both. Not proved for the program of 2015 itself. The sentence counts only the first simple chain of Windows ( `rgpChain[0]` ); further chains, which Windows builds only over a trust list, are not counted. The fields of the chain are read with structures laid out like the Windows headers; their places were checked for 64 bit only. When the signer is a trusted root itself, the sentence says so: Windows does not check the revocation of a root.
+
 The online check also covers the chain of the time stamp: for the program of Acer Windows fetched the revocation list of the time stamp authority of GlobalSign ( `gstimestampingg2.crl` ). The note counts only the chain of the signer.
 |not trusted, not signed, changed|as above, nothing beside it|
 
 Measured 08.12.26 with a program signed by Acer ( GlobalSign ): the first check took 1.1 s, two connections of the demo, four answers fetched ( two revocation lists, two OCSP answers ); the second check 4 ms without a connection.
 
-**Limits:** a revoked certificate was not at hand, so 'revoked' was never shown. The sentence 'was checked: not revoked' is added by the demo whenever the online check says 'valid'; that Windows really asked was shown only by watching the network ( a test version without the revocation flags still printed the sentence and was caught only there ). 'Offline' was not tested. **Update 08.12.26 ( R10b ):** the sentence now follows what Windows reports per certificate ( above ); the test version without the revocation flags now fails at the sentence itself. 'Revoked' and 'offline' are still not produced.
+**Limits:** a revoked certificate was not at hand, so 'revoked' was never shown. The sentence 'was checked: not revoked' is added by the demo whenever the online check says 'valid'; that Windows really asked was shown only by watching the network ( a test version without the revocation flags still printed the sentence and was caught only there ). 'Offline' was not tested. **Update 08.12.26 ( R10b ):** the sentence now follows what Windows reports per certificate ( above ); the test version without the revocation flags now fails at the sentence itself. 'Revoked' and 'offline' are still not produced. **Update 08.12.26 ( R11 ):** 3d produces both ( below ).
 
 ```c#
             SignatureResult own = Check( tool );
@@ -278,7 +282,35 @@ The server is fixed in the program ( DigiCert, the address as DigiCert documents
 |3e with an address where nothing answers ( `http://127.0.0.1:9`, test only )|2.1 s|one, refused; 'SignTool Error: The specified timestamp server either could not be reached ...', reported as 'not signed', no copy checked|
 |3c, no time stamp|90 to 170 ms|none|
 
-**Limits:** the time stamp of a certificate that expired afterwards was not checked here, because Windows does not trust the test certificate and shows 'not trusted', not 'expired' ( chapter 3, Limits ). Without the internet 3e fails with the message above. The server could be slow or gone; signtool waits on its own, the demo stops it after 60 s.
+**Limits:** the time stamp of a certificate that expired afterwards was not checked here, because Windows does not trust the test certificate and shows 'not trusted', not 'expired' ( chapter 3, Limits ). **Update 08.12.26 ( R11 ):** checked with 3d: expired without a time stamp 'NOT valid, expired' ( `0x800B0101` ), with a time stamp of DigiCert 'valid'. Without the internet 3e fails with the message above.
+
+### 3d. Trust a test CA for a moment ( logged )
+
+The item '3d: trust a test CA for a moment ( logged ): revoked, offline, expired' produces the answers that a certificate which Windows does not trust can never show. It makes a certification authority ( CA ) of its own, lets Windows trust it for the time of the item, signs six copies of the program with certificates of this CA and checks them; then the CA is taken out again.
+
+First the demo asks for the finger ( 60 s ); without it nothing is trusted. Then Windows itself asks in its own dialog whether the CA may be added to the trusted roots of the current user ( `CurrentUser\Root` ); the dialog names the thumbprint, which the demo shows beforehand. Removing asks again. No administrator rights are needed. 'No' in that dialog makes `Add` throw ( 'The operation was cancelled by the user' ); then nothing is trusted.
+
+```c#
+                root.Open( OpenFlags.ReadWrite );
+                root.Add( caPublic );
+```
+
+|Copy|Certificate|The program shows|
+|-|-|-|
+|offline|revocation address where nothing answers|valid ... NOT confirmed ( result `0x80092013` )|
+|no-address|no revocation address|valid ... NOT confirmed ( result `0x80092012` )|
+|good|revocation list of the demo|valid ... checked for all 1 certificates below the root: not revoked|
+|revoked|the same list, its serial number in it|NOT valid, revoked ( `0x800B010C` )|
+|expired|valid for 90 s, checked after it expired|NOT valid, expired ( `0x800B0101` )|
+|expired-stamped|the same with a time stamp of DigiCert|valid|
+
+The revocation list comes from the demo itself: a small listener on `127.0.0.1` with a free port, only for this item, signed by the CA. The key of the CA exists only in memory and is gone after the item; the CA is valid for one hour. The certificates of the copies stay in `CurrentUser\My` only during the item. Offline and no-address are checked first, because Windows uses a revocation list of the same issuer that it already has, also for a certificate whose own address does not answer ( measured: 'offline' showed 'not revoked' after 'good' ).
+
+Every change of the trusted roots is written to `%LOCALAPPDATA%\Windows-Hello-Demo\trust-log.txt` ( only appended ): added, removed, the check that no test CA is left, with time, thumbprint, subject and end of validity. A CA left behind by a run that ended early is named at the start and removed by the delete item of 3c.
+
+Before the trust and after the removal the copies show 'NOT valid, the chain is incomplete' ( `0x800B010A` ): the CA exists nowhere else, so Windows cannot even build the chain.
+
+**Limits:** while the item runs, Windows trusts the CA for every program of this user, for up to about two minutes. If the program is killed in that time, the CA stays trusted until the next start or the delete item ( valid for one hour only ). 'Expired' needs about 90 s of waiting. Measured on one computer, without administrator rights; a computer with other Authenticode settings may show 'offline' as 'NOT valid'. The server could be slow or gone; signtool waits on its own, the demo stops it after 60 s.
 
 ### 3f. Catalog
 
@@ -357,12 +389,13 @@ A dump that an earlier run left behind ( the program ended during the look ) is 
 
 - 'WindowsHello' 0.1.2: asks Windows Hello, no user interface of its own, one question at a time.
 - 'HelloSignIn' 0.1.4: the three variants.
-- 'SignatureCheck' 0.3.3: checks signatures with WinVerifyTrust, from stored data only or online with revocation ( 3b, says per certificate what Windows reports ), also against one given catalog, names a second answer for the same file ( catalog and own signature ), runs the tools of the Windows SDK with a time limit; no user interface of its own.
+- 'SignatureCheck' 0.3.4: checks signatures with WinVerifyTrust, from stored data only or online with revocation ( 3b, says per certificate what Windows reports ), also against one given catalog, names a second answer for the same file ( catalog and own signature ), runs the tools of the Windows SDK with a time limit; no user interface of its own.
 - 'TestSigning' 0.2.0: the test certificate of chapter 3c, signs a copy of the program, with a time stamp in 3e; no user interface of its own.
+- 'TestAuthority' 0.1: the test CA of chapter 3d, trusted for a moment and logged, its revocation list, the six copies; no user interface of its own.
 - 'TestCatalog' 0.3.1: the catalog of chapter 3f; no user interface of its own.
 - 'DumpCheck' 0.2.0: dump of this program from a snapshot, `cdb` and ClrMD look into it, the dump is deleted, an old dump of an earlier run as well; no user interface of its own.
-- 'MainWindow' 0.4.1 and 'App' 0.1: the demo, one menu for every chapter. All versions are shown at the start.
-- Package number 0.5.6 ( `Version` in the project file ). Every source file carries its own number in its head, also the XAML and project files.
+- 'MainWindow' 0.4.2 and 'App' 0.1: the demo, one menu for every chapter. All versions are shown at the start.
+- Package number 0.5.7 ( `Version` in the project file ). Every source file carries its own number in its head, also the XAML and project files.
 - .NET 11, `net11.0-windows10.0.26100.0` ( release 11.0.0 ). The Windows part comes from the package `Microsoft.Windows.SDK.NET.Ref`, which the .NET SDK fetches by itself.
 - Chapters 3 and 4 need the Windows SDK ( `signtool`, `makecat`, `cdb` ); without it they say so.
 - Package `Microsoft.Diagnostics.Runtime` 4.2.751201 ( release, signed by Microsoft and nuget.org ). With .NET 11 it puts these libraries into the program folder ( 3.3 MB together with ClrMD, counted in the built folder ): Azure.Core, Azure.Identity, Microsoft.Bcl.AsyncInterfaces, Microsoft.Diagnostics.NETCore.Client, Microsoft.Identity.Client, Microsoft.Identity.Client.Extensions.Msal, Microsoft.IdentityModel.Abstractions, Microsoft.Security.AntiSSRF, System.ClientModel, System.Memory.Data. Only release versions are used.
@@ -430,6 +463,12 @@ State 04.12.2026 to 08.12.2026 ( chapters 3c and 3f ), same computer, without ad
 |3e: time stamp of today in the check, copy `-stamped`, one connection of signtool to port 80; an address where nothing answers: clear message, 'not signed'; 3c still without time stamp and connection|test program watching the network; the same test against a version without `/tr` must fail there|as expected; that version fails at 5 checks|
 |3b and 3e in the menu: three files through the real file dialog with 3b ( another company, a file of Windows in a catalog, the test copy ), 3e after 3c, delete removes both copies|UI automation, without administrator rights; the same test against the version before must fail there|as expected; the version before fails at the missing item 3e|
 |3b reports per certificate ( R10b ): without the online check 0 checked, with it all ( DigiCert chain of Adobe, also from stored answers ); a certificate expired in 2016 with a time stamp: 'valid', but 'NOT confirmed', `0x80092013` for its own certificate|test program, the end of validity read independently of the demo; the same test against a version without the revocation flags must fail there|as expected; that version now fails at the sentence ( 4 checks ), not only at the network|
+|3d ( R11 ): the six copies as in the table of 3d; before and after 'chain incomplete'; exactly two dialogs of Windows, both naming the thumbprint, answered 'Yes' by the test only then; the log read on its own; no test CA, no certificate, no copy and no folder left ( stores read independently )|test program as a scheduled task of a normal user|as expected|
+|3d: 'No' in the dialog of Windows: nothing trusted, the reason named, 'NOT added' in the log, nothing left|test program|as expected|
+|3d: a version that does not take the CA out again, and one whose revocation list is empty|the same test against both|the first fails at 7 checks ( one CA left, removed by the test ), the second at 'revoked'|
+|3d in the menu without the finger ( time limit ): nothing trusted, no dialog of Windows, log unchanged|UI automation|as expected|
+|3b: places of the fields in the chain structures against the Windows headers ( 64 bit ); the sentence for a signer that is a root itself, for 2 of 2, 1 of 2 and no chain|test program; a version reading fixed offsets as before must fail there|as expected|
+|3b: a file of Windows with a broken own signature, online: valid from the catalog, the broken signature and the revocation sentence beside it; a 32-bit DLL with an embedded signature is recognised, with the entry removed it is not|test program|as expected|
 
 State 08.12.2026 ( chapter 4 ), same computer, without administrator rights, as a scheduled task of a normal user.
 
@@ -441,4 +480,4 @@ State 08.12.2026 ( chapter 4 ), same computer, without administrator rights, as 
 |time limits of 1 ms to 5 s while `cdb` reads the dump: dump deleted, no `cdb` left|test program, six runs|deleted every time, no `cdb` left; `cdb` showed 1 to 4 lines for the same call|
 |one menu for every chapter, with its number and in order; chapter 3 holds the four signature items and not the debugger; while the dump runs all chapter menus are disabled, afterwards enabled again; the demo ends when closed|UI automation in the real demo, two runs; the same test against the version before must fail there|as expected; the version before shows 'File, Hello sign-in, Windows Hello, Windows SDK'|
 
-Not tested: closing the program while Hello asks, a refused finger up to the end, the PIN instead of the finger, a computer without Hello. Chapter 3: revoked certificates ( 3b never saw one ), 3b without the internet, 'expired' for a certificate that Windows trusts, also with a time stamp ( 3e ), a computer without the Windows SDK, another computer. Chapter 4: a computer without the debugging tools, a dump while Windows Hello asks, very little free disk space, other processor types ( only x64 ).
+Not tested: closing the program while Hello asks, a refused finger up to the end, the PIN instead of the finger, a computer without Hello. Chapter 3: 3b without the internet, a computer without the Windows SDK, another computer. **Update 08.12.26 ( R11 ):** revoked and expired ( also with a time stamp ) are now tested with 3d; not tested: 3d with the finger in the menu, the program killed while the CA is trusted, other Authenticode settings, a 32-bit process. Chapter 4: a computer without the debugging tools, a dump while Windows Hello asks, very little free disk space, other processor types ( only x64 ).
