@@ -41,9 +41,10 @@ namespace WindowsHelloDemo
     /// <summary>
     /// Result of a signature check: only State == Valid counts as signed, Text explains every case.
     /// Catalog: the file carries no signature itself, a signed catalog of Windows lists its hash.
+    /// Note: a second answer for the same file, e.g. the catalog besides the embedded signature, or null.
     /// </summary>
     public sealed record SignatureResult( SignatureState State, string Text, bool Catalog,
-        string? Signer, string? Issuer, int ChainLength, DateTime? TimeStamp, int Code )
+        string? Signer, string? Issuer, int ChainLength, DateTime? TimeStamp, int Code, string? Note = null )
     {
         /// <summary>true only for a valid signature</summary>
         public bool Valid => State == SignatureState.Valid;
@@ -64,13 +65,17 @@ namespace WindowsHelloDemo
     /// CheckInCatalog checks a file against one given catalog file ( chapter 3f ), not against the catalogs of Windows.
     /// A file that carries a signature which does not match its content ( e.g. a changed catalog ) is "NOT valid", in Check
     /// as in CheckInCatalog, although WinVerifyTrust answers "no signature" for it.
+    /// A file that a catalog of Windows lists and that carries a signature of its own gets both answers ( measured 08.12.26 ):
+    /// an embedded signature that is intact but not valid stays the result, the valid catalog is named beside it ( signtool /a
+    /// takes the catalog ); an embedded signature that does not match is ignored by WinVerifyTrust, the catalog is the result
+    /// and the broken signature is named beside it.
     /// created on: 02.12.26
     /// last edit: 08.12.26
     /// </summary>
     public static class SignatureCheck
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.3.0";
+        public static readonly string version = "0.3.1";
 
         // results of WinVerifyTrust
         const int TRUST_E_NOSIGNATURE = unchecked( ( int ) 0x800B0100 );
@@ -124,16 +129,28 @@ namespace WindowsHelloDemo
             try
             {
                 int code = VerifyFile( file, out SignerData signer );
-                if ( code != TRUST_E_NOSIGNATURE && code != TRUST_E_SUBJECT_FORM_UNKNOWN && code != TRUST_E_PROVIDER_UNKNOWN )
+                if ( code == 0 )
                     return ( Result( code, false, signer ) );
+                if ( code != TRUST_E_NOSIGNATURE && code != TRUST_E_SUBJECT_FORM_UNKNOWN && code != TRUST_E_PROVIDER_UNKNOWN )
+                {   // embedded, but not valid: a valid catalog is the second answer ( G8, measured 08.12.26 )
+                    SignatureResult embedded = Result( code, false, signer );
+                    if ( VerifyCatalog( file, out SignerData listed ) == 0 )
+                        embedded = embedded with { Note = $"a catalog of Windows lists the file and is valid ( signer {listed.Signer} ); signtool /a takes the catalog" };
+                    return ( embedded );
+                }   // end: embedded, but not valid
 
-                // no signature of its own: maybe a catalog of Windows lists the file
+                // WinVerifyTrust says "no signature" also for a signature that does not match the content: of a catalog file
+                // ( measured 04.12.26, F6 ) and of a program file ( measured 08.12.26, G7 ); a signer in the file tells them apart
+                bool broken = code == TRUST_E_NOSIGNATURE && ( HasSigner( file ) || HasEmbeddedSignature( file ) );
+
+                // no valid signature of its own: maybe a catalog of Windows lists the file
                 int? catalogCode = VerifyCatalog( file, out SignerData catalogSigner );
                 if ( catalogCode != null )
-                    return ( Result( catalogCode.Value, true, catalogSigner ) );
-                // WinVerifyTrust says "no signature" also for a catalog whose signature does not match its content
-                // ( measured 04.12.26, F6 ): a signer in the file tells the two apart, as in CheckInCatalog
-                if ( code == TRUST_E_NOSIGNATURE && HasSigner( file ) )
+                {   // the catalog is the result; a broken signature in the file is named beside it ( G7 )
+                    SignatureResult listed = Result( catalogCode.Value, true, catalogSigner );
+                    return ( broken ? listed with { Note = "the file also carries a signature of its own that does not match its content" } : listed );
+                }   // end: the catalog is the result
+                if ( broken )
                     return ( new SignatureResult( SignatureState.Tampered, "NOT valid, the file carries a signature that does not match its content",
                         false, null, null, 0, null, code ) );
                 return ( new SignatureResult( SignatureState.NotSigned, code == TRUST_E_NOSIGNATURE
@@ -247,6 +264,43 @@ namespace WindowsHelloDemo
         }   // end: bool HasSigner
 
         /// <summary>
+        /// true if a program file ( "MZ", PE ) has an entry in its certificate table, whether the signature there is valid or not.
+        /// Reads only the headers.
+        /// </summary>
+        static bool HasEmbeddedSignature( string file )
+        {
+            try
+            {
+                using FileStream stream = new FileStream( file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete );
+                using BinaryReader reader = new BinaryReader( stream );
+                if ( stream.Length < 0x40 || reader.ReadUInt16( ) != 0x5A4D )
+                    return ( false );
+                stream.Position = 0x3C;
+                long pe = reader.ReadInt32( );
+                if ( pe <= 0 || pe + 24 + 2 > stream.Length )
+                    return ( false );
+                stream.Position = pe;
+                if ( reader.ReadUInt32( ) != 0x00004550 )
+                    return ( false );
+                long optional = pe + 24;
+                stream.Position = optional;
+                ushort magic = reader.ReadUInt16( );
+                long directory = optional + ( magic == 0x20B ? 112 : 96 ) + 4 * 8;   // entry 4: certificate table
+                if ( directory + 8 > stream.Length )
+                    return ( false );
+                stream.Position = directory;
+                uint start = reader.ReadUInt32( );
+                uint size = reader.ReadUInt32( );
+                return ( start > 0 && size > 8 && start + ( long ) size <= stream.Length );
+            }
+            catch ( Exception error ) when ( error is IOException || error is UnauthorizedAccessException )
+            {   // unreadable: no statement
+                return ( false );
+            }   // end: unreadable: no statement
+
+        }   // end: bool HasEmbeddedSignature
+
+        /// <summary>
         /// The result in one line of words, for the display.
         /// </summary>
         public static string Describe( string path, SignatureResult result )
@@ -258,6 +312,8 @@ namespace WindowsHelloDemo
                 text += $". Signer: {result.Signer}, issued by {result.Issuer}, chain of {result.ChainLength} certificates";
             if ( result.Signer != null )
                 text += result.TimeStamp != null ? $". Time stamp: {result.TimeStamp.Value.ToLocalTime( ):dd.MM.yyyy HH:mm:ss}" : ". No time stamp";
+            if ( result.Note != null )
+                text += ". Besides: " + result.Note;
             return ( text + "." );
 
         }   // end: string Describe

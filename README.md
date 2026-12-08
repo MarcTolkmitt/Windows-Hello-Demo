@@ -109,16 +109,32 @@ The call from the menu: first the own check, then signtool. Both run outside the
 
 ```c#
                 int code = VerifyFile( file, out SignerData signer );
-                if ( code != TRUST_E_NOSIGNATURE && code != TRUST_E_SUBJECT_FORM_UNKNOWN && code != TRUST_E_PROVIDER_UNKNOWN )
+                if ( code == 0 )
                     return ( Result( code, false, signer ) );
-
-                // no signature of its own: maybe a catalog of Windows lists the file
-                int? catalogCode = VerifyCatalog( file, out SignerData catalogSigner );
-                if ( catalogCode != null )
-                    return ( Result( catalogCode.Value, true, catalogSigner ) );
+                if ( code != TRUST_E_NOSIGNATURE && code != TRUST_E_SUBJECT_FORM_UNKNOWN && code != TRUST_E_PROVIDER_UNKNOWN )
+                {   // embedded, but not valid: a valid catalog is the second answer ( G8, measured 08.12.26 )
+                    SignatureResult embedded = Result( code, false, signer );
+                    if ( VerifyCatalog( file, out SignerData listed ) == 0 )
+                        embedded = embedded with { Note = $"a catalog of Windows lists the file and is valid ( signer {listed.Signer} ); signtool /a takes the catalog" };
+                    return ( embedded );
+                }   // end: embedded, but not valid
 ```
 
 The embedded signature comes first. Only without one the catalogs of Windows are searched.
+
+**Update 08.12.26:** a file can carry both: its own signature and an entry in a catalog of Windows ( measured with a copy of `hostname.exe`, which only a catalog knows, signed with the test certificate of 3c ). If its own signature is intact but not valid ( 'not trusted' ), that stays the answer of the demo, and the valid catalog is named beside it ( 'Besides: a catalog of Windows lists the file and is valid' ); `signtool verify /pa /a` takes the catalog and says 'valid'. The two answers stand side by side, the demo does not choose for you.
+
+```c#
+                // no valid signature of its own: maybe a catalog of Windows lists the file
+                int? catalogCode = VerifyCatalog( file, out SignerData catalogSigner );
+                if ( catalogCode != null )
+                {   // the catalog is the result; a broken signature in the file is named beside it ( G7 )
+                    SignatureResult listed = Result( catalogCode.Value, true, catalogSigner );
+                    return ( broken ? listed with { Note = "the file also carries a signature of its own that does not match its content" } : listed );
+                }   // end: the catalog is the result
+```
+
+If its own signature does not match ( one byte changed in the signature value, the content unchanged ), WinVerifyTrust treats it as 'no signature' and `signtool verify /pa` even says 'No signature found'. The catalog then decides, and the demo says 'valid, found in a catalog of Windows' and adds 'Besides: the file also carries a signature of its own that does not match its content'.
 
 ```c#
             WINTRUST_DATA data = new WINTRUST_DATA
@@ -145,15 +161,21 @@ WinVerifyTrust is the function of Windows that signtool uses as well. No dialog,
 
 signtool is taken only from the folder of the Windows SDK ( `KitsRoot10` in the registry ) and starts only when its own signature is valid. The file goes in as one argument, never as part of a command line.
 
-**Limits:** revoked certificates are not recognised. A changed copy of a file that only a catalog knows shows 'not signed', not 'changed': its hash is in no catalog any more, so changed and never signed look the same. Times are shown in local time; signtool shows the time stamp of a summer date one hour earlier ( it seems to use today's offset ). Without the Windows SDK only the own check runs.
+**Limits:** revoked certificates are not recognised. An expired certificate is not shown as 'expired' while Windows does not trust it: a copy signed with a certificate that expired a minute later shows 'not trusted' before and after ( measured 08.12.26 ); signtool does not sign at all with a certificate that has already expired ( 'No certificates were found that met all the given criteria' ). A changed copy of a file that only a catalog knows shows 'not signed', not 'changed': its hash is in no catalog any more, so changed and never signed look the same. Times are shown in local time; signtool shows the time stamp of a summer date one hour earlier ( it seems to use today's offset ). Without the Windows SDK only the own check runs.
 
 ```c#
-                if ( code == TRUST_E_NOSIGNATURE && HasSigner( file ) )
+                bool broken = code == TRUST_E_NOSIGNATURE && ( HasSigner( file ) || HasEmbeddedSignature( file ) );
+```
+
+```c#
+                if ( broken )
                     return ( new SignatureResult( SignatureState.Tampered, "NOT valid, the file carries a signature that does not match its content",
                         false, null, null, 0, null, code ) );
 ```
 
 **Update 08.12.26:** for a file whose signature does not match its content, for example a catalog with one changed byte in its signature, WinVerifyTrust answers 'no signature' ( `0x800B0100` ), the same as for a file that was never signed. The demo looks into the file itself: if it is a signed message with a signer, it says 'NOT valid' instead of 'not signed'. Only files that begin like a signed message are read for this, a program file is not.
+
+**Update 08.12.26, later:** the same holds for a program file: with one byte changed in the value of its embedded signature WinVerifyTrust answers 'no signature' as well. For program files the demo now reads the headers ( `HasEmbeddedSignature`: an entry in the certificate table ) and says 'NOT valid, the file carries a signature that does not match its content' instead of 'not signed'; if a catalog of Windows lists the file, the catalog is the answer and the broken signature is named beside it ( above ).
 
 **Limit, measured 08.12.26:** Windows chooses the kind of check by the name of the file. An unchanged, signed catalog renamed to `.exe` shows 'changed after signing' ( `0x80096010` ), although nothing was changed; the same bytes as `.cat` or `.p7s` show the right answer. So a file with a wrong ending can be called changed.
 
@@ -258,12 +280,12 @@ A dump that an earlier run left behind ( the program ended during the look ) is 
 
 - 'WindowsHello' 0.1.2: asks Windows Hello, no user interface of its own, one question at a time.
 - 'HelloSignIn' 0.1.4: the three variants.
-- 'SignatureCheck' 0.3.0: checks signatures with WinVerifyTrust, also against one given catalog, runs the tools of the Windows SDK with a time limit; no user interface of its own.
+- 'SignatureCheck' 0.3.1: checks signatures with WinVerifyTrust, also against one given catalog, names a second answer for the same file ( catalog and own signature ), runs the tools of the Windows SDK with a time limit; no user interface of its own.
 - 'TestSigning' 0.1.4: the test certificate of chapter 3c, signs a copy of the program; no user interface of its own.
 - 'TestCatalog' 0.3.1: the catalog of chapter 3f; no user interface of its own.
 - 'DumpCheck' 0.2.0: dump of this program from a snapshot, `cdb` and ClrMD look into it, the dump is deleted, an old dump of an earlier run as well; no user interface of its own.
 - 'MainWindow' 0.4.0 and 'App' 0.1: the demo, one menu for every chapter. All versions are shown at the start.
-- Package number 0.5.3 ( `Version` in the project file ). Every source file carries its own number in its head, also the XAML and project files.
+- Package number 0.5.4 ( `Version` in the project file ). Every source file carries its own number in its head, also the XAML and project files.
 - .NET 11, `net11.0-windows10.0.26100.0` ( release 11.0.0 ). The Windows part comes from the package `Microsoft.Windows.SDK.NET.Ref`, which the .NET SDK fetches by itself.
 - Chapters 3 and 4 need the Windows SDK ( `signtool`, `makecat`, `cdb` ); without it they say so.
 - Package `Microsoft.Diagnostics.Runtime` 4.2.751201 ( release, signed by Microsoft and nuget.org ). With .NET 11 it puts these libraries into the program folder ( 3.3 MB together with ClrMD, counted in the built folder ): Azure.Core, Azure.Identity, Microsoft.Bcl.AsyncInterfaces, Microsoft.Diagnostics.NETCore.Client, Microsoft.Identity.Client, Microsoft.Identity.Client.Extensions.Msal, Microsoft.IdentityModel.Abstractions, Microsoft.Security.AntiSSRF, System.ClientModel, System.Memory.Data. Only release versions are used.
@@ -321,6 +343,11 @@ State 04.12.2026 to 08.12.2026 ( chapters 3c and 3f ), same computer, without ad
 |3f, with the parts of 3c it uses ( make the certificate, sign, delete ), without administrator rights|test program started over the Explorer and as a scheduled task of a normal user|same results|
 |3c as a whole, without administrator rights|test program as a scheduled task of a normal user, report read from its file|as expected, nothing left|
 |chapter 3 before and after the change of 08.12.2026|test program, all lines compared|same, except the version line|
+|3a: a copy of a file that only a catalog of Windows knows, signed with the test certificate: 'not trusted' and the valid catalog beside it; the same with one byte changed in the signature value: 'valid' from the catalog and the broken signature beside it; one byte changed in the content: 'changed', nothing beside it|test program, checked independently ( `SignedCms`, `signtool verify /pa` and `/pa /a` ); the same test against the version before must fail there|as expected; the version before names neither|
+|3a: a program in no catalog with one byte changed in its signature value must show 'NOT valid', the unsigned program 'not signed'|test program; the same test against the version before must fail there|as expected; the version before says 'not signed'|
+|3a, 3c: a certificate that has already expired, and one that expires after signing|test program, waits until it has expired|signtool refuses the first; the second shows 'not trusted' before and after|
+|chapter 3 in the menu '3: Signatures (signtool)': sign a copy, catalog, check four files through the real file dialog, cancel the dialog ( no new line, menus free again ), delete; nothing left|UI automation, without administrator rights; the same test against the version before must fail there|as expected; the version before fails only at the two answers side by side|
+|chapter 3 before and after the change of 08.12.2026, second change|the three test programs of chapter 3, all lines compared|same, except thumbprint and key name ( new every run )|
 
 State 08.12.2026 ( chapter 4 ), same computer, without administrator rights, as a scheduled task of a normal user.
 
@@ -332,4 +359,4 @@ State 08.12.2026 ( chapter 4 ), same computer, without administrator rights, as 
 |time limits of 1 ms to 5 s while `cdb` reads the dump: dump deleted, no `cdb` left|test program, six runs|deleted every time, no `cdb` left; `cdb` showed 1 to 4 lines for the same call|
 |one menu for every chapter, with its number and in order; chapter 3 holds the four signature items and not the debugger; while the dump runs all chapter menus are disabled, afterwards enabled again; the demo ends when closed|UI automation in the real demo, two runs; the same test against the version before must fail there|as expected; the version before shows 'File, Hello sign-in, Windows Hello, Windows SDK'|
 
-Not tested: closing the program while Hello asks, a refused finger up to the end, the PIN instead of the finger, a computer without Hello. Chapter 3: cancelling the file dialog, revoked or expired certificates, a computer without the Windows SDK, whether `signtool sign` goes to the internet, another computer. Chapter 4: a computer without the debugging tools, a dump while Windows Hello asks, very little free disk space, other processor types ( only x64 ).
+Not tested: closing the program while Hello asks, a refused finger up to the end, the PIN instead of the finger, a computer without Hello. Chapter 3: revoked certificates, 'expired' for a certificate that Windows trusts, a computer without the Windows SDK, whether `signtool sign` goes to the internet, another computer. Chapter 4: a computer without the debugging tools, a dump while Windows Hello asks, very little free disk space, other processor types ( only x64 ).

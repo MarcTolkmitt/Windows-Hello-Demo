@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- file: Windows-Hello-Demo.csproj, version 0.1.3 ( the package number is Version below )
+  <!-- file: Windows-Hello-Demo.csproj, version 0.1.4 ( the package number is Version below )
        created on: 01.12.26
        last edit: 08.12.26 -->
 
@@ -12,7 +12,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
-    <Version>0.5.3</Version>
+    <Version>0.5.4</Version>
   </PropertyGroup>
 
   <ItemGroup>
