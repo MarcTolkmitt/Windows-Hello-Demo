@@ -40,7 +40,7 @@ namespace WindowsHelloDemo
     public static class TestCatalog
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.3.0";
+        public static readonly string version = "0.3.1";
 
         /// <summary>folder of the catalog</summary>
         public static string CatalogFolder => Path.Combine( Environment.GetFolderPath(
@@ -129,8 +129,8 @@ namespace WindowsHelloDemo
                         File.Delete( rest );
                 }
                 catch ( Exception error ) when ( error is IOException || error is UnauthorizedAccessException )
-                {   // in use: it stays, the menu item 'delete' removes it later
-                    notes.Add( "stays: " + Path.GetFileName( rest ) + " ( " + error.Message + " )" );
+                {   // in use: it stays, the menu item 'delete' removes it later ( the reason is the error before )
+                    notes.Add( "stays: " + Path.GetFileName( rest ) );
                 }   // end: in use: it stays
             }   // end: copies an error left behind
             return ( new CatalogReport( catalog, makeText, signText, catalogSignature, members,

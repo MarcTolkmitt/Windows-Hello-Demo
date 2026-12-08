@@ -149,6 +149,8 @@ signtool is taken only from the folder of the Windows SDK ( `KitsRoot10` in the 
 
 **Update 08.12.26:** for a file whose signature does not match its content, for example a catalog with one changed byte in its signature, WinVerifyTrust answers 'no signature' ( `0x800B0100` ), the same as for a file that was never signed. The demo looks into the file itself: if it is a signed message with a signer, it says 'NOT valid' instead of 'not signed'. Only files that begin like a signed message are read for this, a program file is not.
 
+**Limit, measured 08.12.26:** Windows chooses the kind of check by the name of the file. An unchanged, signed catalog renamed to `.exe` shows 'changed after signing' ( `0x80096010` ), although nothing was changed; the same bytes as `.cat` or `.p7s` show the right answer. So a file with a wrong ending can be called changed.
+
 ### 3c. Sign a copy with a test certificate
 
 The item '3c: sign a copy of this program with a test certificate' makes a certificate of its own and signs a copy of the program with it. Windows does not trust such a certificate, so the copy must show 'not trusted'; a copy of the copy with one changed byte must show 'changed after signing'.
@@ -248,10 +250,10 @@ The program shows the size of the dump and whether it was deleted, the native st
 - 'HelloSignIn' 0.1.4: the three variants.
 - 'SignatureCheck' 0.3.0: checks signatures with WinVerifyTrust, also against one given catalog, runs the tools of the Windows SDK with a time limit; no user interface of its own.
 - 'TestSigning' 0.1.4: the test certificate of chapter 3c, signs a copy of the program; no user interface of its own.
-- 'TestCatalog' 0.3.0: the catalog of chapter 3f; no user interface of its own.
+- 'TestCatalog' 0.3.1: the catalog of chapter 3f; no user interface of its own.
 - 'DumpCheck' 0.1.3: dump of this program from a snapshot, `cdb` and ClrMD look into it, the dump is deleted; no user interface of its own.
 - 'MainWindow' 0.3.3 and 'App' 0.1: the demo. All versions are shown at the start.
-- Package number 0.5.0 ( `Version` in the project file ). Every source file carries its own number in its head, also the XAML and project files.
+- Package number 0.5.1 ( `Version` in the project file ). Every source file carries its own number in its head, also the XAML and project files.
 - .NET 11, `net11.0-windows10.0.26100.0` ( release 11.0.0 ). The Windows part comes from the package `Microsoft.Windows.SDK.NET.Ref`, which the .NET SDK fetches by itself.
 - Chapters 3 and 4 need the Windows SDK ( `signtool`, `makecat`, `cdb` ); without it they say so.
 - Package `Microsoft.Diagnostics.Runtime` 4.2.751201 ( release, signed by Microsoft and nuget.org ). With .NET 11 it puts these libraries into the program folder ( 3.3 MB together with ClrMD, counted in the built folder ): Azure.Core, Azure.Identity, Microsoft.Bcl.AsyncInterfaces, Microsoft.Diagnostics.NETCore.Client, Microsoft.Identity.Client, Microsoft.Identity.Client.Extensions.Msal, Microsoft.IdentityModel.Abstractions, Microsoft.Security.AntiSSRF, System.ClientModel, System.Memory.Data. Only release versions are used.
@@ -302,10 +304,12 @@ State 04.12.2026 to 08.12.2026 ( chapters 3c and 3f ), same computer, without ad
 |3c: started as `dotnet Windows-Hello-Demo.dll` the demo must sign its own program, not `dotnet.exe`|UI automation|own program signed|
 |3f: program and DLL listed and 'not trusted', changed copy and definition 'not listed', the catalog checked independently ( signer, no time stamp ) and with `signtool verify /pa /c`|test program|as expected|
 |3f: unsigned catalog, catalog without the program, catalog with a changed hash entry, missing, locked file, path with umlauts and spaces|test program|as expected, clear message|
-|3f and 3a: a catalog with one changed byte in its signature must show 'NOT valid', not 'not signed'; a catalog without a signer, the unsigned demo and a file that only begins like a signed message must stay 'not signed'|test program; the same test against the version before must fail there|as expected; the version before fails exactly there|
+|3f and 3a: a catalog with one changed byte in its signature must show 'NOT valid', not 'not signed'; a catalog without a signer, the unsigned demo and a file that only begins like a signed message ( a script beginning with '0', so that Windows asks the demo ) must stay 'not signed'|test program; the same test against the version before must fail there|as expected; the version before fails exactly there|
 |3f: copying fails half-way ( second copy locked ): no copy may stay behind; without the lock everything as usual|test program; the same test against the version before must fail there|as expected; the version before leaves the first copy behind|
+|3f: a copy that is in use cannot be deleted again: it must be named once in the report and removed later by 'delete'|test program; the same test against the version before must fail there|as expected; the version before names the reason twice|
 |3f: the report names the test certificate, 'created now' on the first run, 'already there' on the second|test program and UI automation|as expected|
 |3f, with the parts of 3c it uses ( make the certificate, sign, delete ), without administrator rights|test program started over the Explorer and as a scheduled task of a normal user|same results|
+|3c as a whole, without administrator rights|test program as a scheduled task of a normal user, report read from its file|as expected, nothing left|
 |chapter 3 before and after the change of 08.12.2026|test program, all lines compared|same, except the version line|
 
-Not tested: closing the program while Hello asks, a refused finger up to the end, the PIN instead of the finger, a computer without Hello. Chapter 3: cancelling the file dialog, revoked or expired certificates, a computer without the Windows SDK, whether `signtool sign` goes to the internet, a copy in 3f that cannot be deleted again, another computer. Chapter 4: a computer without the debugging tools, a dump while Windows Hello asks, very little free disk space, other processor types ( only x64 ).
+Not tested: closing the program while Hello asks, a refused finger up to the end, the PIN instead of the finger, a computer without Hello. Chapter 3: cancelling the file dialog, revoked or expired certificates, a computer without the Windows SDK, whether `signtool sign` goes to the internet, another computer. Chapter 4: a computer without the debugging tools, a dump while Windows Hello asks, very little free disk space, other processor types ( only x64 ).
