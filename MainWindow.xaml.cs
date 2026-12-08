@@ -29,7 +29,7 @@ namespace WindowsHelloDemo
         /// created on: 01.12.26
         /// last edit: 08.12.26
         /// </summary>
-        Version version = new Version( "0.4.3" );
+        Version version = new Version( "0.4.4" );
 
         readonly WindowsHello hello = new WindowsHello( );
         readonly CancellationTokenSource closing = new CancellationTokenSource( );
@@ -451,6 +451,34 @@ namespace WindowsHelloDemo
             } );
 
         }   // end: MenuDebugger_Click
+
+        /// <summary>
+        /// handler function -> chapter 4 with the symbol server of Microsoft: as above, cdb may load symbol files into the cache
+        /// </summary>
+        private async void MenuDebuggerSymbols_Click( object sender, RoutedEventArgs e )
+        {
+            await Execute( async ( ) =>
+            {
+                Display( $"Writing a dump of this program, cdb looks into it with the symbol server {DumpCheck.SymbolServerUrl} ( cache {DumpCheck.SymbolCache} ), then ClrMD ..." );
+                DumpReport report = await Task.Run( ( ) => DumpCheck.Run( TimeSpan.FromMinutes( 5 ), true ) );
+                foreach ( string line in DumpCheck.Describe( report ) )
+                    Display( line );
+            } );
+
+        }   // end: MenuDebuggerSymbols_Click
+
+        /// <summary>
+        /// handler function -> chapter 4: deletes the symbol cache
+        /// </summary>
+        private async void MenuSymbolDelete_Click( object sender, RoutedEventArgs e )
+        {
+            await Execute( async ( ) =>
+            {
+                ( int files, long bytes, string note ) = await Task.Run( ( ) => DumpCheck.DeleteSymbolCache( ) );
+                Display( $"Symbol cache {DumpCheck.SymbolCache}: {files} files ( {bytes / 1024.0 / 1024.0:F1} MB ) deleted, {note}." );
+            } );
+
+        }   // end: MenuSymbolDelete_Click
 
         /// <summary>
         /// one place for all errors; disables the menus while an action is running

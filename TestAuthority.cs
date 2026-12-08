@@ -74,6 +74,8 @@ namespace WindowsHelloDemo
     /// revocation list of the same issuer it already has, so those two are checked first.
     /// The trust is removed in every case in which Run comes to its end; the program must not end before ( MainWindow waits when
     /// it is closed ). Killed from outside, the CA stays trusted until the next run or "Delete" ( one hour at most, no key ).
+    /// Since 0.1.2: stopped ( program closed ) while Windows still asks to add the CA, Run checks nothing after a "Yes" and removes
+    /// the trust at once ( the question of Windows is not modal to the program, measured 08.12.26 ).
     /// Log: TrustLogFile, only appended, one line per adding, removing, check of the removal and left-over removed.
     /// Order of Run: remove left-overs, CA and certificates, sign the copies, check the good copy ( not trusted ), trust, check
     /// all copies, wait until the short ones expired and check them, remove the trust ( also on error ), check the removal and
@@ -86,7 +88,7 @@ namespace WindowsHelloDemo
     public static class TestAuthority
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.1.1";
+        public static readonly string version = "0.1.2";
 
         /// <summary>start of the subject of every test CA</summary>
         public const string CaSubject = "CN=Windows-Hello-Demo test CA";
@@ -253,7 +255,12 @@ namespace WindowsHelloDemo
                 progress?.Invoke( "Asking Windows to trust the test CA ( CurrentUser\\Root ): Windows shows its own question ..." );
                 trusted = Trust( caPublic, log, notes );
                 progress?.Invoke( trusted ? "Trusted: the test CA is in CurrentUser\\Root ( logged )." : "NOT trusted: " + string.Join( "; ", notes ) );
-                if ( trusted )
+                if ( trusted && token.IsCancellationRequested )
+                {   // closed while Windows asked: no checks, remove the trust at once ( finally below )
+                    notes.Add( "stopped while Windows asked, no checks" );
+                    progress?.Invoke( "Stopped while Windows asked: no checks, the trust is removed now." );
+                }   // end: closed while Windows asked
+                else if ( trusted )
                 {   // the copies with revocation, then the short ones after they expired
                     foreach ( ( int index, string file ) in signed.Where( s => plan[ s.index ].online ) )
                     {
