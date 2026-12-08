@@ -212,7 +212,7 @@ The call from the menu. Dump, `cdb`, ClrMD and deleting all happen in `DumpCheck
 ```
 
 ```c#
-                if ( MiniDumpWriteDump( snapshot, ( uint ) self.Id, file.SafeFileHandle, heapDump,
+                if ( MiniDumpWriteDump( snapshot, ( uint ) self.Id, file.SafeFileHandle, fullDump,
                     IntPtr.Zero, IntPtr.Zero, ref callback ) )
                     return ( null );
 ```
@@ -242,7 +242,11 @@ ClrMD opens the dump and uses the matching part of the installed .NET runtime to
 
 The program shows the size of the dump and whether it was deleted, the native stack of the thread that wrote the dump, and the C# methods of every thread. Both tools look at the same thread: its number from Windows is kept and searched in both answers.
 
-**Limits:** the dump holds the whole memory of the program; it is written to `%LOCALAPPDATA%\Windows-Hello-Demo\dumps` and deleted at once, but needs about 0.5 GB for a short time. Without the symbol server of Microsoft, `cdb` names functions of Windows only roughly ( export plus offset ) and C# methods not at all. Why no symbol server: a security program blocked one of its downloads ( a storage address of Microsoft that is not part of a release distribution ), so the demo stays with installed software. ClrMD brings 10 more libraries of Microsoft into the program folder ( list below ).
+**Update 08.12.26:** `cdb` shows only the native part of that stack and ends before the first C# method; for the same call it showed 1 to 4 lines ( six runs ). Why the number changes was not checked. The C# part of the same thread comes from ClrMD.
+
+A dump that an earlier run left behind ( the program ended during the look ) is removed at the start of the next run, and the report says so.
+
+**Limits:** the dump holds the whole memory of the program; it is written to `%LOCALAPPDATA%\Windows-Hello-Demo\dumps` and deleted at once, but needs about 0.5 GB for a short time. Without the symbol server of Microsoft, `cdb` names functions of Windows only roughly ( the nearest exported name plus an offset, which is often a different function ) and C# methods not at all. Why no symbol server: during a test the security program Avira blocked one storage address on Azure, to which the symbol server had redirected, as malware ( from its own log ); the symbol server itself was not blocked. Since then the demo stays with installed software. Two demos started at the same time can remove each other's dump in a short moment between writing and looking. ClrMD brings 10 more libraries of Microsoft into the program folder ( list below ).
 
 ## Classes and requirements
 
@@ -251,9 +255,9 @@ The program shows the size of the dump and whether it was deleted, the native st
 - 'SignatureCheck' 0.3.0: checks signatures with WinVerifyTrust, also against one given catalog, runs the tools of the Windows SDK with a time limit; no user interface of its own.
 - 'TestSigning' 0.1.4: the test certificate of chapter 3c, signs a copy of the program; no user interface of its own.
 - 'TestCatalog' 0.3.1: the catalog of chapter 3f; no user interface of its own.
-- 'DumpCheck' 0.1.3: dump of this program from a snapshot, `cdb` and ClrMD look into it, the dump is deleted; no user interface of its own.
+- 'DumpCheck' 0.2.0: dump of this program from a snapshot, `cdb` and ClrMD look into it, the dump is deleted, an old dump of an earlier run as well; no user interface of its own.
 - 'MainWindow' 0.3.3 and 'App' 0.1: the demo. All versions are shown at the start.
-- Package number 0.5.1 ( `Version` in the project file ). Every source file carries its own number in its head, also the XAML and project files.
+- Package number 0.5.2 ( `Version` in the project file ). Every source file carries its own number in its head, also the XAML and project files.
 - .NET 11, `net11.0-windows10.0.26100.0` ( release 11.0.0 ). The Windows part comes from the package `Microsoft.Windows.SDK.NET.Ref`, which the .NET SDK fetches by itself.
 - Chapters 3 and 4 need the Windows SDK ( `signtool`, `makecat`, `cdb` ); without it they say so.
 - Package `Microsoft.Diagnostics.Runtime` 4.2.751201 ( release, signed by Microsoft and nuget.org ). With .NET 11 it puts these libraries into the program folder ( 3.3 MB together with ClrMD, counted in the built folder ): Azure.Core, Azure.Identity, Microsoft.Bcl.AsyncInterfaces, Microsoft.Diagnostics.NETCore.Client, Microsoft.Identity.Client, Microsoft.Identity.Client.Extensions.Msal, Microsoft.IdentityModel.Abstractions, Microsoft.Security.AntiSSRF, System.ClientModel, System.Memory.Data. Only release versions are used.
@@ -311,5 +315,14 @@ State 04.12.2026 to 08.12.2026 ( chapters 3c and 3f ), same computer, without ad
 |3f, with the parts of 3c it uses ( make the certificate, sign, delete ), without administrator rights|test program started over the Explorer and as a scheduled task of a normal user|same results|
 |3c as a whole, without administrator rights|test program as a scheduled task of a normal user, report read from its file|as expected, nothing left|
 |chapter 3 before and after the change of 08.12.2026|test program, all lines compared|same, except the version line|
+
+State 08.12.2026 ( chapter 4 ), same computer, without administrator rights, as a scheduled task of a normal user.
+
+|What it checks and why|How|Result|
+|-|-|-|
+|a dump left behind by an earlier run is removed at the start and named; another file in the folder stays; an old dump in use stays and is named|test program; the same test against the version before must fail there|as expected; the version before leaves the old dump and names nothing|
+|a time limit below one second is named in milliseconds|test program, limit 1 ms|'1 ms'; the version before said '0 s'|
+|`cdb` and ClrMD agree on the top of the writing thread: ClrMD shows `PssCaptureSnapshot`, the first frame of `cdb` lies in `ntdll`|test program|as expected|
+|time limits of 1 ms to 5 s while `cdb` reads the dump: dump deleted, no `cdb` left|test program, six runs|deleted every time, no `cdb` left; `cdb` showed 1 to 4 lines for the same call|
 
 Not tested: closing the program while Hello asks, a refused finger up to the end, the PIN instead of the finger, a computer without Hello. Chapter 3: cancelling the file dialog, revoked or expired certificates, a computer without the Windows SDK, whether `signtool sign` goes to the internet, another computer. Chapter 4: a computer without the debugging tools, a dump while Windows Hello asks, very little free disk space, other processor types ( only x64 ).

@@ -34,18 +34,19 @@ namespace WindowsHelloDemo
     /// %LOCALAPPDATA% and lives only for this look.
     /// The dump is written from a snapshot of the process ( PssCaptureSnapshot, then MiniDumpWriteDump ): written from
     /// the running process itself it failed once with ERROR_PARTIAL_COPY and showed unreliable stacks ( 02.12.26 ).
-    /// Only installed release distributions, nothing from the internet ( decision 02.12.26, after Avira blocked a download
-    /// of the symbol server ): cdb takes the program files from System32 and the .NET folder ( -i ), symbols only from the
-    /// folder of this program ( -y ), and ignores the symbol path variables ( -sins ); ClrMD uses the DAC of the installed
+    /// Only installed release distributions, nothing from the internet ( decision 02.12.26, after Avira blocked a storage
+    /// address that the symbol server redirected to as malware ): cdb takes the program files from System32 and the .NET
+    /// folder ( -i ), symbols only from the folder of this program ( -y ), and ignores the symbol path variables ( -sins ); ClrMD uses the DAC of the installed
     /// runtime. cdb runs only from the folder of the Windows SDK, with fixed commands, and only after its signature was found valid.
+    /// A dump that an earlier run left behind ( the program ended during the look ) is removed at the start of the next run.
     /// No user interface, no message boxes.
     /// created on: 02.12.26
-    /// last edit: 02.12.26
+    /// last edit: 08.12.26
     /// </summary>
     public static class DumpCheck
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.1.3";
+        public static readonly string version = "0.2.0";
 
         /// <summary>folder of the dumps</summary>
         public static string DumpFolder => Path.Combine( Environment.GetFolderPath(
@@ -53,7 +54,7 @@ namespace WindowsHelloDemo
 
         // MiniDumpWithDataSegs | WithFullMemory | WithHandleData | WithUnloadedModules | WithFullMemoryInfo
         // | WithThreadInfo | WithTokenInformation: the whole memory, the stacks can be unwound
-        const uint heapDump = 0x1 | 0x2 | 0x4 | 0x20 | 0x800 | 0x1000 | 0x40000;
+        const uint fullDump = 0x1 | 0x2 | 0x4 | 0x20 | 0x800 | 0x1000 | 0x40000;
 
         /// <summary>
         /// Path of cdb.exe in the Windows SDK, null if the debugging tools are missing.
@@ -88,6 +89,21 @@ namespace WindowsHelloDemo
             try
             {
                 Directory.CreateDirectory( DumpFolder );
+                int removed = 0;
+                foreach ( string old in Directory.GetFiles( DumpFolder, "dump-*.dmp" ) )
+                {   // left behind by an earlier run that did not end ( crash, closed by force )
+                    try
+                    {
+                        File.Delete( old );
+                        removed++;
+                    }
+                    catch ( Exception oldError ) when ( oldError is IOException || oldError is UnauthorizedAccessException )
+                    {   // in use, e.g. by a second demo: it stays
+                        notes.Add( "old dump stays: " + Path.GetFileName( old ) );
+                    }   // end: in use, e.g. by a second demo
+                }   // end: left behind by an earlier run
+                if ( removed > 0 )
+                    notes.Add( $"{removed} old dump{( removed == 1 ? "" : "s" )} of an earlier run removed" );
                 string? error = WriteDump( dump );
                 if ( error != null )
                     notes.Add( "dump not written: " + error );
@@ -171,7 +187,7 @@ namespace WindowsHelloDemo
                 {
                     CallbackRoutine = Marshal.GetFunctionPointerForDelegate( snapshotCallback )
                 };
-                if ( MiniDumpWriteDump( snapshot, ( uint ) self.Id, file.SafeFileHandle, heapDump,
+                if ( MiniDumpWriteDump( snapshot, ( uint ) self.Id, file.SafeFileHandle, fullDump,
                     IntPtr.Zero, IntPtr.Zero, ref callback ) )
                     return ( null );
                 return ( $"MiniDumpWriteDump failed, error 0x{Marshal.GetLastPInvokeError( ):X8}" );
@@ -232,7 +248,8 @@ namespace WindowsHelloDemo
             if ( !process.WaitForExit( ( int ) limit.TotalMilliseconds ) )
             {   // hangs: stop it
                 process.Kill( true );
-                return ( 0, Array.Empty<string>( ), $"time limit of {limit.TotalSeconds:F0} s reached, stopped" );
+                string shown = limit.TotalSeconds < 1 ? $"{limit.TotalMilliseconds:F0} ms" : $"{limit.TotalSeconds:F0} s";
+                return ( 0, Array.Empty<string>( ), $"time limit of {shown} reached, stopped" );
             }   // end: hangs: stop it
             Task.WaitAll( output, errors );
 
