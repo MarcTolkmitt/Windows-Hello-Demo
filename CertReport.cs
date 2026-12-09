@@ -22,16 +22,19 @@ namespace WindowsHelloDemo
 {
     /// <summary>
     /// one test of a report: its number ( INDEX, the same in every language ), the requirement it belongs to, its name and
-    /// description in the language of the report, the result ( PASS, WARNING, FAIL … ) and the messages of the kit
+    /// description in the language of the report, the result ( PASS, WARNING, FAIL … ), the messages of the kit, and whether
+    /// the kit marks it optional ( OPTIONAL="TRUE": it does not count for the overall result )
     /// </summary>
-    public sealed record CertTest( int Index, int Requirement, string Name, string Description, string Result, IReadOnlyList<string> Messages );
+    public sealed record CertTest( int Index, int Requirement, string Name, string Description, string Result, IReadOnlyList<string> Messages,
+        bool Optional = false );
 
     /// <summary>
     /// a report of the App Certification Kit as read: the file, the overall result, the version of the kit, the language,
-    /// the time, the tests in the order of the file, and what could not be read ( problems )
+    /// the time, the tests in the order of the file, what could not be read ( problems ), and the kind of app the kit
+    /// tested ( APP_TYPE: "Desktop" for an installer, "Centennial" for a packaged desktop app, MSIX )
     /// </summary>
     public sealed record CertReportContent( string File, string Overall, string KitVersion, string Language, string Time,
-        IReadOnlyList<CertTest> Tests, IReadOnlyList<string> Problems );
+        IReadOnlyList<CertTest> Tests, IReadOnlyList<string> Problems, string AppType = "" );
 
     /// <summary>
     /// one test whose result differs between two reports; "missing" when the test is only in one of them
@@ -45,15 +48,18 @@ namespace WindowsHelloDemo
     /// Windows ( measured: German on this computer ).
     /// Measured before ( 09.12.26, LAPTOP25, kit 10.0.26100.7705, journal Kapitel 6 ): a probe installer of the WPF template
     /// EmptyWPFwithScroll gave 17 PASS and 6 WARNING; with ARPNOMODIFY, ARPINSTALLLOCATION and a signature 20 PASS and
-    /// 3 WARNING ( tests 12, 7 and 2 changed ). The text "measured here" below comes from these two runs; what a test checks
-    /// follows the description the kit gives for it.
+    /// 3 WARNING ( tests 12, 7 and 2 changed ). The same template as an MSIX package ( APP_TYPE "Centennial", 24 tests,
+    /// 11 of them optional ) gave 22 PASS, 88 FAIL ( optional ) and 92 WARNING, overall WARNING; with PerMonitorV2 in the
+    /// manifest of the exe only 92 changed, and the overall result became PASS although 88 still failed: the kit does not
+    /// count optional tests. The text "measured here" below comes from these runs; what a test checks follows the
+    /// description the kit gives for it.
     /// created on: 09.12.26
     /// last edit: 09.12.26
     /// </summary>
     public static class CertReport
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.1.1";
+        public static readonly string version = "0.1.2";
 
         /// <summary>largest report that is read ( the measured ones had 36 and 41 KB )</summary>
         public const long MaxBytes = 50L * 1024 * 1024;
@@ -96,6 +102,18 @@ namespace WindowsHelloDemo
             [ 33 ] = ( "How the program files were built: the security settings the kit expects in them.", "" ),
             [ 65 ] = ( "The manifest says that the program handles a high DPI value itself ( dpiAware, dpiAwareness ).",
                        "The WPF template has no such entry in a manifest, though WPF draws with the DPI of the screen. Not added here ( as test 64 )." ),
+            [ 88 ] = ( "Program files of a package should not refer to functions that start other programs ( for example ShellExecuteW ) or name blocked programs such as cmd.exe or powershell.exe. An optional test: it does not count for the overall result.",
+                       "The exe of the template refers to shell32.dll!ShellExecuteW, the dll does not. The exe is the start program ( apphost ) that .NET puts in front of every application; every apphost.exe of the installed .NET packs contains the reference. Not changed here, and the overall result stays untouched by it." ),
+            [ 92 ] = ( "The program declares that it handles DPI per monitor ( PerMonitorV2 in the manifest of the exe ) or calls the DPI functions such as SetProcessDpiAwarenessContext.",
+                       "The exe of the template names neither. With <dpiAwareness>PerMonitorV2</dpiAwareness> written into the manifest of the exe ( mt.exe, then signed again ) the test passed and nothing else changed. Not added to the template ( as test 64 )." ),
+        };
+
+        /// <summary>
+        /// what was measured about a test that passed: shown under it, because the PASS alone would claim more; by number
+        /// </summary>
+        static readonly Dictionary<int, string> passNotes = new Dictionary<int, string>
+        {
+            [ 46 ] = "The package must not contain debug builds of its program files. The log of the kit shows that it could not read the .NET 10 library ( 'System.Runtime 10.0' not resolved ) and passed the test anyway: the PASS does not include that library.",
         };
 
         /// <summary>
@@ -161,7 +179,8 @@ namespace WindowsHelloDemo
                     }   // end: no result
                     List<string> messages = test.Element( "MESSAGES" )?.Elements( "MESSAGE" )
                         .Select( m => ( string? ) m.Attribute( "TEXT" ) ?? "" ).Where( t => t.Length > 0 ).ToList( ) ?? new List<string>( );
-                    tests.Add( new CertTest( index, number, name, ( string? ) test.Attribute( "DESCRIPTION" ) ?? "", result, messages ) );
+                    bool optional = string.Equals( ( ( string? ) test.Attribute( "OPTIONAL" ) ?? "" ).Trim( ), "TRUE", StringComparison.OrdinalIgnoreCase );
+                    tests.Add( new CertTest( index, number, name, ( string? ) test.Attribute( "DESCRIPTION" ) ?? "", result, messages, optional ) );
                 }   // end: one test
             }   // end: one requirement
             if ( tests.Count == 0 )
@@ -174,7 +193,7 @@ namespace WindowsHelloDemo
             }   // end: no overall result
             return ( new CertReportContent( file, overall,
                 ( string? ) root.Attribute( "VERSION" ) ?? "", ( string? ) root.Attribute( XNamespace.Xml + "lang" ) ?? "",
-                ( string? ) root.Attribute( "ReportGenerationTime" ) ?? "", tests, problems ) );
+                ( string? ) root.Attribute( "ReportGenerationTime" ) ?? "", tests, problems, ( ( string? ) root.Attribute( "APP_TYPE" ) ?? "" ).Trim( ) ) );
 
         }   // end: CertReportContent Read
 
@@ -188,12 +207,21 @@ namespace WindowsHelloDemo
         }   // end: Explain
 
         /// <summary>
-        /// the overall result the tests give: FAIL if one failed, WARNING if one warned, PASS if all passed, else the
-        /// result that is neither ( for example NO RESULT )
+        /// what was measured about a test that passed; null if there is nothing
+        /// </summary>
+        public static string? PassNote( int index )
+        {
+            return ( passNotes.TryGetValue( index, out string? text ) ? text : null );
+
+        }   // end: PassNote
+
+        /// <summary>
+        /// the overall result the tests give, the optional ones left out as the kit does: FAIL if one failed, WARNING if
+        /// one warned, PASS if all passed, else the result that is neither ( for example NO RESULT )
         /// </summary>
         public static string OverallOf( IEnumerable<CertTest> tests )
         {
-            List<string> results = tests.Select( t => t.Result ).Distinct( ).ToList( );
+            List<string> results = tests.Where( t => !t.Optional ).Select( t => t.Result ).Distinct( ).ToList( );
             if ( results.Contains( "FAIL" ) )
                 return ( "FAIL" );
             if ( results.Contains( "WARNING" ) )
@@ -211,7 +239,12 @@ namespace WindowsHelloDemo
             string counts = string.Join( ", ", report.Tests.GroupBy( t => t.Result ).OrderBy( g => g.Key == "PASS" ? 0 : 1 )
                 .Select( g => $"{g.Count( )} {g.Key}" ) );
             lines.Add( $"Report of the App Certification Kit {report.KitVersion}, {report.Time}, language {report.Language}: '{report.File}'" );
+            if ( report.AppType.Length > 0 )
+                lines.Add( $"Kind of app: {report.AppType}{KindInWords( report.AppType )}." );
             lines.Add( report.Tests.Count == 0 ? $"Overall result: {report.Overall}; no tests." : $"Overall result: {report.Overall}; {report.Tests.Count} tests: {counts}." );
+            int optional = report.Tests.Count( t => t.Optional );
+            if ( optional > 0 )
+                lines.Add( $"{optional} of the tests are optional: the kit does not count them for the overall result." );
             string fromTests = OverallOf( report.Tests );
             if ( report.Tests.Count > 0 && report.Overall != "NO RESULT" && fromTests != report.Overall )
                 lines.Add( $"Note: the tests give {fromTests}, the report says {report.Overall}." );
@@ -219,9 +252,14 @@ namespace WindowsHelloDemo
                 lines.Add( "Not read: " + problem + "." );
             foreach ( CertTest test in report.Tests )
             {   // one test
-                lines.Add( $"  {test.Result,-8} {test.Index,3}  {test.Name}" );
+                lines.Add( $"  {test.Result,-8} {test.Index,3}  {test.Name}" + ( test.Optional ? "  ( optional )" : "" ) );
                 if ( test.Result == "PASS" )
+                {   // passed: only what was measured about it
+                    string? note = PassNote( test.Index );
+                    if ( note != null )
+                        lines.Add( "               measured here: " + note );
                     continue;
+                }   // end: passed
                 foreach ( string message in test.Messages.Take( MaxMessages ) )
                     lines.Add( "               the kit: " + message );
                 if ( test.Messages.Count > MaxMessages )
@@ -239,6 +277,20 @@ namespace WindowsHelloDemo
             return ( lines );
 
         }   // end: List<string> Describe
+
+        /// <summary>
+        /// the kinds of app measured here in words, empty for any other
+        /// </summary>
+        static string KindInWords( string appType )
+        {
+            return ( appType switch
+            {
+                "Desktop" => " ( a desktop program with an installer )",
+                "Centennial" => " ( a desktop program in a package, MSIX )",
+                _ => ""
+            } );
+
+        }   // end: string KindInWords
 
         /// <summary>
         /// the tests whose result differs, by number; a test in only one report counts as changed ( "missing" on the other side )
@@ -272,17 +324,44 @@ namespace WindowsHelloDemo
             };
             if ( before.KitVersion != after.KitVersion )
                 lines.Add( $"Note: two versions of the kit ( {before.KitVersion} and {after.KitVersion} ); a test may have changed with it." );
+            bool kinds = before.AppType != after.AppType;
+            if ( kinds )
+                lines.Add( $"Note: two kinds of app ( {Kind( before )} and {Kind( after )} ); the kit runs other tests for each, the tests in only one report are listed by number." );
             foreach ( string problem in before.Problems )
                 lines.Add( "Not read before: " + problem + "." );
             foreach ( string problem in after.Problems )
                 lines.Add( "Not read after: " + problem + "." );
-            int all = before.Tests.Select( t => t.Index ).Union( after.Tests.Select( t => t.Index ) ).Count( );
-            lines.Add( changes.Count == 0 ? $"No test changed ( {all} tests )." : $"{changes.Count} of {all} tests changed:" );
+            if ( kinds )
+            {   // the tests of one kind only, in one line each
+                List<int> onlyBefore = changes.Where( c => c.After == "missing" ).Select( c => c.Index ).ToList( );
+                List<int> onlyAfter = changes.Where( c => c.Before == "missing" ).Select( c => c.Index ).ToList( );
+                if ( onlyBefore.Count > 0 )
+                    lines.Add( $"Only before ( {onlyBefore.Count} ): {string.Join( ", ", onlyBefore )}." );
+                if ( onlyAfter.Count > 0 )
+                    lines.Add( $"Only after ( {onlyAfter.Count} ): {string.Join( ", ", onlyAfter )}." );
+                changes = changes.Where( c => c.Before != "missing" && c.After != "missing" ).ToList( );
+                int both = before.Tests.Select( t => t.Index ).Intersect( after.Tests.Select( t => t.Index ) ).Count( );
+                lines.Add( changes.Count == 0 ? $"No test in both changed ( {both} tests )." : $"{changes.Count} of {both} tests in both changed:" );
+            }   // end: the tests of one kind only
+            else
+            {   // the same kind
+                int all = before.Tests.Select( t => t.Index ).Union( after.Tests.Select( t => t.Index ) ).Count( );
+                lines.Add( changes.Count == 0 ? $"No test changed ( {all} tests )." : $"{changes.Count} of {all} tests changed:" );
+            }   // end: the same kind
             foreach ( CertChange change in changes )
                 lines.Add( $"  {change.Index,3}  {change.Before} -> {change.After}  {change.Name}" );
             return ( lines );
 
         }   // end: List<string> DescribeChanges
+
+        /// <summary>
+        /// the kind of app of a report for a sentence, "no kind" when the report names none
+        /// </summary>
+        static string Kind( CertReportContent report )
+        {
+            return ( report.AppType.Length > 0 ? report.AppType : "no kind" );
+
+        }   // end: string Kind
 
     }   // end: CertReport
 
