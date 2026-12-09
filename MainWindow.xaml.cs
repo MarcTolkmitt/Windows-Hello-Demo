@@ -29,7 +29,7 @@ namespace WindowsHelloDemo
         /// created on: 01.12.26
         /// last edit: 09.12.26
         /// </summary>
-        Version version = new Version( "0.5.3" );
+        Version version = new Version( "0.5.4" );
 
         readonly WindowsHello hello = new WindowsHello( );
         readonly CancellationTokenSource closing = new CancellationTokenSource( );
@@ -55,7 +55,7 @@ namespace WindowsHelloDemo
             timer.Start( );
 
             Display( "Init ... ok" );
-            Display( $"Windows-Hello-Demo {version}, App {App.version}, WindowsHello {WindowsHello.version}, HelloSignIn {HelloSignIn.version}, SignatureCheck {SignatureCheck.version}, TestSigning {TestSigning.version}, TestAuthority {TestAuthority.version}, TestCatalog {TestCatalog.version}, DumpCheck {DumpCheck.version}, PerfShared {PerfShared.version}, PerfCheck {PerfCheck.version}, CertReport {CertReport.version}, VerifierReport {VerifierReport.version}" );
+            Display( $"Windows-Hello-Demo {version}, App {App.version}, WindowsHello {WindowsHello.version}, HelloSignIn {HelloSignIn.version}, SignatureCheck {SignatureCheck.version}, TestSigning {TestSigning.version}, TestAuthority {TestAuthority.version}, TestCatalog {TestCatalog.version}, DumpCheck {DumpCheck.version}, PerfShared {PerfShared.version}, PerfCheck {PerfCheck.version}, CertReport {CertReport.version}, VerifierReport {VerifierReport.version}, PackageCheck {PackageCheck.version}" );
             ( int leftRoots, int leftLeaves ) = TestAuthority.Leftovers( );
             if ( leftRoots + leftLeaves > 0 )
                 Display( $"Left over from chapter 3d: {leftRoots} test CA in CurrentUser\\Root, {leftLeaves} certificates; 3d or Delete removes them ( log: {TestAuthority.TrustLogFile} )." );
@@ -575,6 +575,25 @@ namespace WindowsHelloDemo
         }   // end: MenuVerifierExplain_Click
 
         /// <summary>
+        /// handler function -> chapter 8: an app package ( MSIX ) from the dialog: who made it, its rights, its signer, and
+        /// every block of its content computed again; nothing is installed
+        /// </summary>
+        private async void MenuPackageCheck_Click( object sender, RoutedEventArgs e )
+        {
+            string? file = ChooseFile( "Check: choose an app package ( MSIX )", "SamplePackages",
+                "App packages|*.msix;*.appx;*.msixbundle;*.appxbundle|All files|*.*" );
+            if ( file == null )
+                return;
+            await Execute( async ( ) =>
+            {
+                PackageContent package = await Task.Run( ( ) => PackageCheck.Read( file ) );
+                foreach ( string line in PackageCheck.Describe( package ) )
+                    Display( line );
+            } );
+
+        }   // end: MenuPackageCheck_Click
+
+        /// <summary>
         /// chapter 6: a report from the file dialog; it starts in the folder CertReports next to the program ( the two
         /// reports of the measured runs ), if it is there; null when cancelled
         /// </summary>
@@ -613,6 +632,7 @@ namespace WindowsHelloDemo
             menuPerformance.IsEnabled = false;
             menuCertification.IsEnabled = false;
             menuVerifier.IsEnabled = false;
+            menuPackage.IsEnabled = false;
             try
             {
                 await helloCall( );
@@ -630,6 +650,7 @@ namespace WindowsHelloDemo
                 menuPerformance.IsEnabled = true;
                 menuCertification.IsEnabled = true;
                 menuVerifier.IsEnabled = true;
+                menuPackage.IsEnabled = true;
                 ShowState( );
             }
 

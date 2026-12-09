@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- file: Windows-Hello-Demo.csproj, version 0.2.9 ( the package number is Version below )
+  <!-- file: Windows-Hello-Demo.csproj, version 0.2.10 ( the package number is Version below )
        created on: 01.12.26
        last edit: 09.12.26 -->
 
@@ -12,7 +12,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
-    <Version>0.6.9</Version>
+    <Version>0.6.10</Version>
     <!-- execution level asInvoker, Windows 10/11, DPI per monitor; see the head of app.manifest -->
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
@@ -25,6 +25,12 @@
   <!-- chapter 7: two logs of the Application Verifier turned into XML ( a stop and a run without one ), next to the program -->
   <ItemGroup>
     <None Update="VerifierLogs\*.xml" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- chapter 8: a small app package and its twin with one byte changed, next to the program for the file dialog
+       ( not "Packages": .gitignore leaves out every folder of that name for NuGet ) -->
+  <ItemGroup>
+    <None Update="SamplePackages\*.msix" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

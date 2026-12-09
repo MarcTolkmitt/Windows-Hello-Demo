@@ -645,6 +645,66 @@ Pitfalls found:
 
 **Limits:** one computer, appverif 10.0.26100.7705, x64; only the stop `0x300` was produced; the demo does not switch anything and does not read the binary logs; a `GlobalFlag` stored as a number was not seen here ( appverif wrote text, `0x100` ), it is read as a number all the same.
 
+## 8. Packages ( makeappx )
+
+An app package ( MSIX, earlier APPX ) is a ZIP file with three parts of its own: `AppxManifest.xml` says who the app is and which rights it asks for, `AppxBlockMap.xml` holds a SHA-256 hash for every block of up to 64 KB of every file, and `AppxSignature.p7x` is the signature, which covers the block map. `makeappx.exe` of the Windows SDK packs a folder into such a file; `signtool` signs it ( chapter 3 ). The menu '8: Packages (makeappx)' opens a package and says in words what it is, then computes every block again: so it shows whether the content is still the one that was packed. It installs nothing and needs no rights.
+
+```
+makeappx.exe pack /d <folder> /p Sample.msix /o
+makeappx.exe unpack /p Sample.msix /d <folder> /o
+signtool.exe sign /fd SHA256 /sha1 <thumbprint> /s My <package>
+```
+
+`SamplePackages` next to the demo holds two packages made this way from a folder with a manifest, the three logos and a text file `read me.txt`: `Sample.msix` ( 4,420 bytes ) as `makeappx` 10.0.26100 wrote it, and `Sample-broken.msix`, the same file with one byte of the logo `StoreLogo.png` changed directly in the file. They are not signed and have no program: `makeappx` refuses a manifest whose `Executable` is not in the folder, so the sample has no `Applications` at all. The publisher `CN=Windows-Hello-Demo Sample` belongs to no certificate.
+
+|Package ( measured here, 09.12.2026 )|What the menu says|
+|-|-|
+|`Sample.msix`|who and version, no program, the rights `internetClient` and `runFullTrust` in words, not signed, all 5 blocks match|
+|`Sample-broken.msix`|`StoreLogo.png` could not be read: the checksum of the ZIP ( CRC32 ) does not match; 1 problem|
+|the demo 0.6.9 packed with its manifest and signed with the test certificate of this computer|the signer, how long its certificate is valid and its thumbprint; 27 files, all 505 blocks match|
+|the same, one byte of the library changed and the package written again by a program|block 1 of the library does not match; the ZIP itself is fine, because the program wrote a new CRC32|
+
+`makeappx unpack` refuses the broken sample with the error `0x80070017` ( on this German Windows 'Datenfehler (CRC-Prüfung)', a data error found by the CRC ); the package written again by .NET it refuses for another reason ( '0x80511007 … A file descriptor is missing' ), so only the demo finds the changed block there.
+
+```c#
+                    if ( block < hashes.Length && Convert.ToBase64String( SHA256.HashData( buffer.AsSpan( 0, length ) ) ) != hashes[ block ] )
+```
+
+Each file of the block map is read in blocks of 64 KB, and the hash of every block is compared with the one written when it was packed. The file is read one byte further than the block map says, so a longer file is noticed; a shorter one gives fewer bytes than the size there. When the ZIP itself reports a damage ( .NET checks the CRC32 at the end of each file ), the blocks checked until then are kept and named in the same line; for a small file .NET gives out nothing, so only the CRC32 is named.
+
+```c#
+                    string name = Uri.UnescapeDataString( entry.FullName ).Replace( '/', '\\' );
+```
+
+Names in the ZIP are written like an address ( `read%20me.txt` ), in the block map as they are ( `read me.txt` ), with a backslash. Without this line every file with a space or a folder would count as missing.
+
+```c#
+                List<string> notListed = entries.Keys.Where( k => !listed.Contains( k ) && !ownFiles.Contains( k, StringComparer.OrdinalIgnoreCase ) )
+```
+
+A file in the package that the block map does not name is a problem too: nothing protects it. Only the parts of the package itself are left out: the block map, `[Content_Types].xml`, and what signing adds ( `AppxSignature.p7x`, `AppxMetadata\CodeIntegrity.cat` ); the manifest is in the block map.
+
+The signature is only read: who signed and with which certificate. Whether it fits the content and whether Windows trusts the signer is not checked here; Windows checks both when it installs, and `signtool verify /pa <package>` checks it before. A bundle of packages ( `.msixbundle` ) is named and refused, with the advice to unpack it with `makeappx unbundle`. As in chapters 6 and 7 a DTD is refused.
+
+**Resources in more than one size ( makepri ).** A package can carry a picture in several sizes: the name says the scale, `StoreLogo.scale-100.png` and `StoreLogo.scale-200.png`, and the manifest names only `StoreLogo.png`. `makepri.exe` writes the table Windows chooses from ( `resources.pri` ):
+
+```
+makepri.exe createconfig /cf priconfig.xml /dq en-US /o
+makepri.exe new /pr <folder> /cf priconfig.xml /mn <folder>\AppxManifest.xml /of <out>\resources.pri /o
+makepri.exe dump /if <out>\resources.pri /of dump.xml /dt detailed /o
+```
+
+Measured here with the sample folder and the logo in two sizes: `new` wrote two files, `resources.pri` ( 1,144 bytes ) with the logo for scale 100 and the manifest, and `resources.scale-200.pri` ( 1,016 bytes ) with the logo for scale 200. The reason is in the configuration `createconfig` wrote: `autoResourcePackage` for language, scale and DirectX level, so the sizes go into resource packages of their own. `dump` shows `StoreLogo.png` with the candidate `Assets\StoreLogo.scale-100.png` in the first file and `Assets\StoreLogo.scale-200.png` in the second. The demo does not use resources; this part is explained only, not in the menu.
+
+Pitfalls found:
+
+- `.gitignore` files made for NuGet leave out every folder named `packages`, so the samples lie in `SamplePackages`;
+- `makeappx pack` checks the manifest: the program named in `Executable` must be in the folder;
+- a program that changes one file inside a ZIP must close the stream it read before it deletes the entry; otherwise the delete fails and a second entry of the same name is added, and the package seems unchanged;
+- PowerShell 5.1 ( .NET Framework ) read the broken logo without noticing the CRC32, .NET 11 refuses it.
+
+**Limits:** one computer, `makeappx` and `makepri` 10.0.26100, x64; nothing was installed; only one test certificate signed; bundles are not opened; the hash methods other than SHA-256 are named but not checked.
+
 ## Classes and requirements
 
 - 'WindowsHello' 0.1.2: asks Windows Hello, no user interface of its own, one question at a time.
@@ -659,11 +719,12 @@ Pitfalls found:
 - 'WprHelper' 0.1 ( own program `WprHelper.exe`, folder `WprHelper`, published as one single file next to the demo when it is built, project file 0.1.1 ): chapter 5 with administrator rights, no window.
 - 'CertReport' 0.1.2: chapter 6, reads a report of the App Certification Kit ( installer or package ), explains it by the numbers of the tests, counts like the kit without the optional tests and compares two reports; only reading, no rights; no user interface of its own.
 - 'VerifierReport' 0.1: chapter 7, shows for which programs the Application Verifier is switched on, the keys without value and the logs, and explains a log as XML; only reading, no rights; no user interface of its own.
-- 'MainWindow' 0.5.3 and 'App' 0.1: the demo, one menu for every chapter. All versions are shown at the start; closing waits for 3d.
+- 'PackageCheck' 0.1: chapter 8, reads an app package ( MSIX, APPX ): who, rights in words, signer, and every block of 64 KB computed again; only reading, no rights; no user interface of its own. The two samples lie in `SamplePackages` next to the program.
+- 'MainWindow' 0.5.4 and 'App' 0.1: the demo, one menu for every chapter. All versions are shown at the start; closing waits for 3d.
 - 'app.manifest' 0.1: embedded into the program; execution level `asInvoker`, Windows 10 and 11, DPI per monitor ( `PerMonitorV2` ); not in `WprHelper`.
-- Package number 0.6.9 ( `Version` in the project file ). Every source file carries its own number in its head, also the XAML and project files.
+- Package number 0.6.10 ( `Version` in the project file ). Every source file carries its own number in its head, also the XAML and project files.
 - .NET 11, `net11.0-windows10.0.26100.0` ( release 11.0.0 ). The Windows part comes from the package `Microsoft.Windows.SDK.NET.Ref`, which the .NET SDK fetches by itself.
-- Chapters 3, 4 and 5 need the Windows SDK ( `signtool`, `makecat`, `cdb`, and for chapter 5 the Windows Performance Toolkit with `wpr` and `wpaexporter` ); without it they say so. Chapter 6 needs only the report; the kit that writes it is part of the Windows SDK. Chapter 7 reads the registry and the logs without the SDK; `appverif.exe`, which writes them, is part of it. Chapter 4 takes `cdb` from WinDbg ( package of Microsoft ) instead, when it is installed.
+- Chapters 3, 4 and 5 need the Windows SDK ( `signtool`, `makecat`, `cdb`, and for chapter 5 the Windows Performance Toolkit with `wpr` and `wpaexporter` ); without it they say so. Chapter 6 needs only the report; the kit that writes it is part of the Windows SDK. Chapter 7 reads the registry and the logs without the SDK; `appverif.exe`, which writes them, is part of it. Chapter 8 reads a package without the SDK; `makeappx` and `makepri`, which write it, are part of it. Chapter 4 takes `cdb` from WinDbg ( package of Microsoft ) instead, when it is installed.
 - Package `Microsoft.Diagnostics.Runtime` 4.2.751201 ( release, signed by Microsoft and nuget.org ). With .NET 11 it puts these libraries into the program folder ( 3.3 MB together with ClrMD, counted in the built folder ): Azure.Core, Azure.Identity, Microsoft.Bcl.AsyncInterfaces, Microsoft.Diagnostics.NETCore.Client, Microsoft.Identity.Client, Microsoft.Identity.Client.Extensions.Msal, Microsoft.IdentityModel.Abstractions, Microsoft.Security.AntiSSRF, System.ClientModel, System.Memory.Data. Only release versions are used.
 - License: Apache 2.0, file `LICENSE`.
 
@@ -837,6 +898,21 @@ State 09.12.2026 ( `app.manifest`, package 0.6.9 ), same computer, built from th
 |the tests of chapters 6 and 7 with the manifest in the program|the two test programs above|as expected ( the same counts as before )|
 
 Not tested with the manifest: how the window looks on a scaled screen or moved to a screen with another scaling.
+
+State 09.12.2026 ( chapter 8, package 0.6.10 ), same computer, without administrator rights, built from the commit that adds these lines into an empty folder; the DLL in the test folder compared by its hash.
+
+|What it checks and why|How|Result|
+|-|-|-|
+|the two samples: who, no program, two rights in words, not signed, 5 blocks match; the broken one: only the logo, CRC32 of the ZIP; both contain nothing of the user or the computer|test program on `SamplePackages`|as expected|
+|the demo packed and signed by `makeappx` and `signtool`: signer, validity, thumbprint, 505 blocks match; the library changed and written again: exactly block 1 of the library|the same, on the packages kept outside the repository|as expected|
+|the counter test with the tool of Microsoft: `makeappx unpack` on the sample and on the demo package, every unpacked file the same as the one the test read ( 5 and 27 )|the same|as expected|
+|blocks at their edges: files of 0, 1, 65,536, 65,537 and 3 × 65,536 bytes; a change in the first, a middle and the last block; a file longer and shorter than the block map; a missing file, a file not in the block map, a name with a space and a folder; the ZIP checksum alone wrong ( counter test without ), a large file with a changed block and a wrong checksum ( both in one line )|the same, packages built by the test|as expected|
+|refused with a clear message: a missing file, an empty one, text, a bundle, no block map, no manifest, a broken block map, a DTD, another root, a name twice; a signature without `PKCX` and a broken one named, another hash method named and not checked; unknown rights said to be unknown|the same|as expected|
+|copies with one protection taken out must fail: the last block not checked, only the first block, longer files ignored, shorter files ignored, missing files ignored, names not decoded, files outside the block map ignored, own parts not left out, every hash method checked, a name twice allowed, the damage of the ZIP dropped, DTD allowed|the tests above against each copy, and the unchanged source as a control|each fails ( between 1 and 21 checks ); the control passes|
+|the menu in the real demo: version line, the eight chapter menus in order, `Sample.msix` from the folder next to the program, cancel the dialog ( nothing written, menus enabled ), `Sample-broken.msix`, a file that is no package ( error line ), the signed demo package|test program with UI automation, the file dialogs filled through Win32|as expected; each package shown in under a second|
+|chapters 6 and 7 again, with the eighth menu in the order of the menus|the test programs of chapters 6 and 7|as expected|
+
+Not tested in chapter 8: installing a package ( nothing was installed ), whether a signature fits the content ( only read ), bundles ( only refused ), other hash methods than SHA-256, packages for ARM64 or x86, a package written by Visual Studio, packages of the Store, very large packages ( the largest here: 505 blocks ), `makepri` with languages ( only scale ), more than one computer.
 
 Not tested in chapter 7: stops other than `0x300` and other layers stopping, a 32-bit program, `-logtoxml` without administrator rights, a `GlobalFlag` stored as a number, a computer without the Windows SDK, the demo under `cdb` with the verifier ( only without a debugger ), more than one computer.
 
