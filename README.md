@@ -533,6 +533,20 @@ What the two reports show ( measured here, 09.12.2026 ):
 |64 compatibility manifest|WARNING|WARNING|not changed: the template is the author's|
 |65 high DPI|WARNING|WARNING|the same|
 
+**Update 09.12.26 ( 64 and 65 ):** the template now has an own `app.manifest` ( EmptyWPFwithScroll 1.2.1 ), and so has this demo since package 0.6.9 ( file `app.manifest` ). It names Windows 10 and 11, `PerMonitorV2` and the execution level `asInvoker`. Measured with the kit, each time a signed installer made the same way as above:
+
+|Run|Result|What changed|
+|-|-|-|
+|template 1.2.0, manifest without execution level|WARNING, 21 PASS, 2 WARNING|64 and 65 PASS, but **11 'execution level' WARNING**: without an own manifest the .NET SDK embeds one with `asInvoker`; an own manifest replaces it ( read in the two builds )|
+|template 1.2.1|WARNING, 22 PASS, 1 WARNING|against 'after' only 64 and 65, both PASS|
+|this demo 0.6.8 ( without ) and 0.6.9 ( with the manifest )|WARNING, 20 PASS, 3 WARNING and WARNING, 22 PASS, 1 WARNING|only 64 and 65, both PASS|
+
+```xml
+<requestedExecutionLevel level="asInvoker" uiAccess="false" />
+```
+
+The warning left in all of them is test 3. Whoever adds an own manifest to a .NET program has to name the execution level again; nothing warns about it but this test of the kit.
+
 The two lines in the WiX file of the installer ( the whole setup stays outside of this repository ):
 
 ```xml
@@ -646,7 +660,8 @@ Pitfalls found:
 - 'CertReport' 0.1.2: chapter 6, reads a report of the App Certification Kit ( installer or package ), explains it by the numbers of the tests, counts like the kit without the optional tests and compares two reports; only reading, no rights; no user interface of its own.
 - 'VerifierReport' 0.1: chapter 7, shows for which programs the Application Verifier is switched on, the keys without value and the logs, and explains a log as XML; only reading, no rights; no user interface of its own.
 - 'MainWindow' 0.5.3 and 'App' 0.1: the demo, one menu for every chapter. All versions are shown at the start; closing waits for 3d.
-- Package number 0.6.8 ( `Version` in the project file ). Every source file carries its own number in its head, also the XAML and project files.
+- 'app.manifest' 0.1: embedded into the program; execution level `asInvoker`, Windows 10 and 11, DPI per monitor ( `PerMonitorV2` ); not in `WprHelper`.
+- Package number 0.6.9 ( `Version` in the project file ). Every source file carries its own number in its head, also the XAML and project files.
 - .NET 11, `net11.0-windows10.0.26100.0` ( release 11.0.0 ). The Windows part comes from the package `Microsoft.Windows.SDK.NET.Ref`, which the .NET SDK fetches by itself.
 - Chapters 3, 4 and 5 need the Windows SDK ( `signtool`, `makecat`, `cdb`, and for chapter 5 the Windows Performance Toolkit with `wpr` and `wpaexporter` ); without it they say so. Chapter 6 needs only the report; the kit that writes it is part of the Windows SDK. Chapter 7 reads the registry and the logs without the SDK; `appverif.exe`, which writes them, is part of it. Chapter 4 takes `cdb` from WinDbg ( package of Microsoft ) instead, when it is installed.
 - Package `Microsoft.Diagnostics.Runtime` 4.2.751201 ( release, signed by Microsoft and nuget.org ). With .NET 11 it puts these libraries into the program folder ( 3.3 MB together with ClrMD, counted in the built folder ): Azure.Core, Azure.Identity, Microsoft.Bcl.AsyncInterfaces, Microsoft.Diagnostics.NETCore.Client, Microsoft.Identity.Client, Microsoft.Identity.Client.Extensions.Msal, Microsoft.IdentityModel.Abstractions, Microsoft.Security.AntiSSRF, System.ClientModel, System.Memory.Data. Only release versions are used.
@@ -812,6 +827,16 @@ State 09.12.2026 ( chapter 7 ), same computer, the tests without administrator r
 |copies with one protection taken out must fail: DTD allowed, `GlobalFlag` ignored, namespace not checked, an explanation for every number, a missing value read as -1|the tests above against each copy, and the unchanged source as a control|each fails ( 2, 1, 1, 2 and 3 checks; the last one also with the real registry: 66 programs 'switched on' ); the control passes|
 |the menu in the real demo: version line, the seven chapter menus in order, the settings ( registry read, keys without value, the folder of the logs ), explain `handle-closed-twice.xml` from the folder next to the program, cancel the dialog ( nothing written, menus enabled ), a broken file, `demo-no-stop.xml`, a report of chapter 6 ( error line naming the root and `-logtoxml` )|test program with UI automation, the file dialogs filled through Win32|as expected|
 |chapter 6 again, with the seventh menu in the order of the menus|the test program of chapter 6|as expected|
+
+State 09.12.2026 ( `app.manifest`, package 0.6.9 ), same computer, built from the commit that adds these lines into an empty folder; the DLL in the test folder compared by its hash.
+
+|What it checks and why|How|Result|
+|-|-|-|
+|the manifest is in the program: `asInvoker`, `PerMonitorV2`, the id of Windows 10/11; the build of 0.6.8 has only `asInvoker` ( the one the SDK embeds ); `WprHelper.exe` has no `PerMonitorV2`|the built files searched|as expected|
+|the kit on a signed installer of 0.6.8 and of 0.6.9|App Certification Kit, run with administrator rights; the kit uninstalls without `/qn`, so Windows Installer asks 'Do you really want to uninstall?'; 'Yes' was clicked through Win32 ( `BM_CLICK` )|only 64 and 65 changed, both to PASS; afterwards program, folder and entry gone|
+|the tests of chapters 6 and 7 with the manifest in the program|the two test programs above|as expected ( the same counts as before )|
+
+Not tested with the manifest: how the window looks on a scaled screen or moved to a screen with another scaling.
 
 Not tested in chapter 7: stops other than `0x300` and other layers stopping, a 32-bit program, `-logtoxml` without administrator rights, a `GlobalFlag` stored as a number, a computer without the Windows SDK, the demo under `cdb` with the verifier ( only without a debugger ), more than one computer.
 

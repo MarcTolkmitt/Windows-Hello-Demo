@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+   file: app.manifest, version 0.1
+   created on: 09.12.26
+   last edit: 09.12.26
+
+   The manifest of the demo, embedded into Windows-Hello-Demo.exe by <ApplicationManifest> in the project file
+   ( the same as in the template EmptyWPFwithScroll 1.2.1 ):
+    - execution level: runs with the rights of the user who starts it ( asInvoker ). Without an own manifest the .NET SDK
+      embeds one with this line; an own manifest replaces it, so it has to name it ( App Certification Kit, test 11 )
+    - compatibility: the program names Windows 10 and 11 as supported ( test 64 )
+    - DPI: the program says it scales itself per monitor ( PerMonitorV2, older Windows: per monitor ); WPF does the
+      scaling ( tests 65 and 92 )
+   WprHelper ( chapter 5 ) is a program of its own and does not get this manifest.
+-->
+<assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
+  <assemblyIdentity version="1.0.0.0" name="Windows-Hello-Demo.app" />
+
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
+    <security>
+      <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">
+        <requestedExecutionLevel level="asInvoker" uiAccess="false" />
+      </requestedPrivileges>
+    </security>
+  </trustInfo>
+
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <!-- Windows 10 and Windows 11 -->
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}" />
+    </application>
+  </compatibility>
+
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+      <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2, PerMonitor</dpiAwareness>
+    </windowsSettings>
+  </application>
+</assembly>

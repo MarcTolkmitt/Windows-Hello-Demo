@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- file: Windows-Hello-Demo.csproj, version 0.2.8 ( the package number is Version below )
+  <!-- file: Windows-Hello-Demo.csproj, version 0.2.9 ( the package number is Version below )
        created on: 01.12.26
        last edit: 09.12.26 -->
 
@@ -12,7 +12,9 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
-    <Version>0.6.8</Version>
+    <Version>0.6.9</Version>
+    <!-- execution level asInvoker, Windows 10/11, DPI per monitor; see the head of app.manifest -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
   <!-- chapter 6: the two reports of the measured runs, cleaned of personal data, next to the program for the file dialog -->
