@@ -90,6 +90,9 @@ namespace WindowsHelloDemo
     /// Since 0.3.0 ( R12d ): stopped at the time limit, the requests are still counted from the output up to the stop, and the
     /// display says so ( before: "0 found" after files were loaded ); DeleteSymbolCache says when it cannot count the files
     /// ( before: "0 files left" for a cache it could not read ); the display counts "symbol requests", not files.
+    /// Since 0.3.1 ( R12e ): a failed reading of the output of cdb no longer throws ( OutputAfterStop; before, after a stop
+    /// the display said "cdb did not run" ), a failed error output alone no longer stops the counting; "cdb ran ... s" is
+    /// measured from the start of cdb to its end or stop ( before: with the signature check and the wait for the output ).
     /// No user interface, no message boxes.
     /// created on: 02.12.26
     /// last edit: 09.12.26
@@ -97,7 +100,7 @@ namespace WindowsHelloDemo
     public static class DumpCheck
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.3.0";
+        public static readonly string version = "0.3.1";
 
         /// <summary>package family of WinDbg ( MSIX of Microsoft )</summary>
         public const string WinDbgFamily = "Microsoft.WinDbg_8wekyb3d8bbwe";
@@ -287,9 +290,7 @@ namespace WindowsHelloDemo
                 {   // look into it
                     written = true;
                     size = new FileInfo( dump ).Length;
-                    cdbTime.Start( );
-                    ( cdbThreads, cdbLines, string cdbNote, cdbName, hosts, cdbRan, symbols, cdbStopped, symbolsCounted ) = LookWithCdb( dump, cdbLimit, writer, symbolServer );
-                    cdbTime.Stop( );
+                    ( cdbThreads, cdbLines, string cdbNote, cdbName, hosts, cdbRan, symbols, cdbStopped, symbolsCounted ) = LookWithCdb( dump, cdbLimit, writer, symbolServer, cdbTime );
                     notes.Add( "cdb: " + cdbNote );
                     ( managedLines, clrSeesWriter, string clrNote ) = LookWithClrMD( dump, writer );
                     notes.Add( "ClrMD: " + clrNote );
@@ -428,9 +429,10 @@ namespace WindowsHelloDemo
         /// cdb with fixed commands: stacks of all threads ( "~*k" ), then quit. Keeps the stack of the thread
         /// that called MiniDumpWriteDump. With symbolServer also -n and "!sym noisy" first, so that the output names the hosts
         /// and the result of every request to the symbol server, also of those while the dump is opened.
+        /// time runs only from the start of cdb to its end or stop ( since 0.3.1 ).
         /// </summary>
         static ( int threads, string[ ] lines, string note, string name, string[ ] hosts, bool ran,
-            ( int found, int missing, string[ ] errors ) symbols, bool stopped, bool counted ) LookWithCdb( string dump, TimeSpan limit, uint writer, bool symbolServer )
+            ( int found, int missing, string[ ] errors ) symbols, bool stopped, bool counted ) LookWithCdb( string dump, TimeSpan limit, uint writer, bool symbolServer, Stopwatch time )
         {
             ( int, int, string[ ] ) noSymbols = ( 0, 0, Array.Empty<string>( ) );
             ( string name, string path )? choice = CdbChoice( CdbCandidates( ) );
@@ -467,6 +469,7 @@ namespace WindowsHelloDemo
                 "-i", images,
                 "-c", symbolServer ? "!sym noisy; ~*k 40; q" : "~*k 40; q" } )
                 start.ArgumentList.Add( argument );
+            time.Start( );
             using Process process = Process.Start( start ) ?? throw new InvalidOperationException( "cdb did not start" );
             process.StandardInput.Close( );
             Task<string> output = process.StandardOutput.ReadToEndAsync( );
@@ -474,22 +477,27 @@ namespace WindowsHelloDemo
             if ( !process.WaitForExit( ( int ) limit.TotalMilliseconds ) )
             {   // hangs: stop it, but count what cdb asked the symbol server up to here ( R12d, C1 )
                 process.Kill( true );
+                time.Stop( );
                 string shown = limit.TotalSeconds < 1 ? $"{limit.TotalMilliseconds:F0} ms" : $"{limit.TotalSeconds:F0} s";
                 string stoppedNote = $"{name}, time limit of {shown} reached, stopped";
                 if ( !symbolServer )
                     return ( 0, Array.Empty<string>( ), stoppedNote, name, Array.Empty<string>( ), true, noSymbols, true, true );
                 // the pipes close with the process; wait a little for the rest of the output
-                if ( !Task.WaitAll( new Task[ ] { output, errors }, 5000 ) || output.IsFaulted )
+                string? rest = OutputAfterStop( output, errors, 5000 );
+                if ( rest == null )
                     return ( 0, Array.Empty<string>( ), stoppedNote + ", its output could not be read", name, Array.Empty<string>( ), true, noSymbols, true, false );
-                return ( 0, Array.Empty<string>( ), stoppedNote, name, Hosts( output.Result ), true, SymbolResults( output.Result ), true, true );
+                return ( 0, Array.Empty<string>( ), stoppedNote, name, Hosts( rest ), true, SymbolResults( rest ), true, true );
             }   // end: hangs: stop it
-            Task.WaitAll( output, errors );
-            string[ ] hosts = symbolServer ? Hosts( output.Result ) : Array.Empty<string>( );
-            ( int found, int missing, string[ ] errors ) symbolResults = symbolServer ? SymbolResults( output.Result ) : noSymbols;
+            time.Stop( );
+            string? text = OutputAfterStop( output, errors, 5000 );
+            if ( text == null )
+                return ( 0, Array.Empty<string>( ), name + " ran, its output could not be read", name, Array.Empty<string>( ), true, noSymbols, false, !symbolServer );
+            string[ ] hosts = symbolServer ? Hosts( text ) : Array.Empty<string>( );
+            ( int found, int missing, string[ ] errors ) symbolResults = symbolServer ? SymbolResults( text ) : noSymbols;
 
             // split into threads: a thread starts with a line like "   3  Id: 1a2c.3b4 Suspend: ...", 3b4 = OS thread
             List<( uint id, List<string> frames )> threads = new List<( uint, List<string> )>( );
-            foreach ( string raw in output.Result.Split( '\n' ) )
+            foreach ( string raw in text.Split( '\n' ) )
             {   // every line of the output
                 string line = raw.TrimEnd( );
                 int at = line.IndexOf( " Id: ", StringComparison.Ordinal );
@@ -513,6 +521,24 @@ namespace WindowsHelloDemo
             return ( threads.Count, lines, note, name, hosts, true, symbolResults, false, true );
 
         }   // end: LookWithCdb
+
+        /// <summary>
+        /// The output of cdb once both readers have ended, at most ms milliseconds of waiting; null when the output was not
+        /// read to its end ( still reading, failed or canceled ). A failed reading of the error output alone does not count.
+        /// Never throws ( since 0.3.1, R12e: Task.WaitAll throws when a reader failed, and the display said "cdb did not run" ).
+        /// </summary>
+        public static string? OutputAfterStop( Task<string> output, Task errors, int ms )
+        {
+            try
+            {
+                Task.WaitAll( new Task[ ] { output, errors }, ms );
+            }
+            catch ( AggregateException )
+            {   // a reader failed: decided below by the state of the output
+            }   // end: a reader failed
+            return ( output.Status == TaskStatus.RanToCompletion ? output.Result : null );
+
+        }   // end: string? OutputAfterStop
 
         /// <summary>
         /// the hosts named in the output of cdb, each once, sorted
