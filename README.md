@@ -489,6 +489,8 @@ Still open: between this check and the start the file could be swapped. Closing 
 
 Signed on this computer with a key of its own ( not part of this repository ): the first time Windows offered only 'No' ( the reason was not found: the chain was valid, Smart App Control off, Code Integrity logged nothing about it ), the second time 'Yes' worked.
 
+**Update 09.12.26: the reason for 'only No' was found, it was not the signature.** On this computer Windows asks for a sign-in instead of Yes or No ( 'Prompt for credentials on the secure desktop', `ConsentPromptBehaviorAdmin` = 1, set on purpose ). Then the question of Windows is the finger itself: while it waits for the finger it shows only 'No'. The logs of the biometric service and the security log show it: every run that recorded had two fingers ( one for the demo, one for Windows ) and a sign-in of `consent.exe`; the run with 'only No' had one finger and no sign-in. Unsigned runs needed the second finger the same way. On a computer with the usual setting Windows asks 'Yes' or 'No'.
+
 ## Classes and requirements
 
 - 'WindowsHello' 0.1.2: asks Windows Hello, no user interface of its own, one question at a time.
