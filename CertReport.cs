@@ -45,14 +45,15 @@ namespace WindowsHelloDemo
     /// Windows ( measured: German on this computer ).
     /// Measured before ( 09.12.26, LAPTOP25, kit 10.0.26100.7705, journal Kapitel 6 ): a probe installer of the WPF template
     /// EmptyWPFwithScroll gave 17 PASS and 6 WARNING; with ARPNOMODIFY, ARPINSTALLLOCATION and a signature 20 PASS and
-    /// 3 WARNING ( tests 12, 7 and 2 changed ). The text "measured here" below comes from these two runs.
+    /// 3 WARNING ( tests 12, 7 and 2 changed ). The text "measured here" below comes from these two runs; what a test checks
+    /// follows the description the kit gives for it.
     /// created on: 09.12.26
     /// last edit: 09.12.26
     /// </summary>
     public static class CertReport
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.1";
+        public static readonly string version = "0.1.1";
 
         /// <summary>largest report that is read ( the measured ones had 36 and 41 KB )</summary>
         public const long MaxBytes = 50L * 1024 * 1024;
@@ -66,7 +67,7 @@ namespace WindowsHelloDemo
         static readonly Dictionary<int, ( string Checks, string Measured )> explanations = new Dictionary<int, ( string, string )>
         {
             [ 12 ] = ( "After the uninstall nothing of the program may be left: files, folders, its key under 'Software'. The kit uninstalls with the command that 'Installed apps' shows for the program.",
-                       "WiX writes 'MsiExec.exe /I{…}' there, which means 'change'; run without a window it removes nothing. With the property ARPNOMODIFY = 1 the command becomes 'MsiExec.exe /X{…}' and the test passed." ),
+                       "WiX writes 'MsiExec.exe /I{…}' there, which means 'change'; the kit started it as it stands, and the program stayed. With the property ARPNOMODIFY = 1 the command becomes 'MsiExec.exe /X{…}' and the test passed." ),
             [ 8 ] = ( "The installer must not restart the computer by itself.", "" ),
             [ 9 ] = ( "The uninstaller must not restart the computer by itself.", "" ),
             [ 5 ] = ( "What the installer writes under 'Software' in the registry.", "" ),
@@ -79,11 +80,11 @@ namespace WindowsHelloDemo
             [ 2 ] = ( "Every program file, library and the installer itself needs a valid Authenticode signature, embedded or through a catalog ( chapter 3 ).",
                       "exe, dll and installer were not signed. Signed ( with a certificate that only this computer trusts ) the test passed." ),
             [ 4 ] = ( "The files fit the platform they are installed for ( x86, x64, ARM64 ).", "" ),
-            [ 6 ] = ( "The program does not refuse a newer version of Windows. The kit lets the program see a higher version number.", "" ),
+            [ 6 ] = ( "The installation checks the version of Windows properly, for example it does not refuse a newer one.", "" ),
             [ 11 ] = ( "The level the program asks for in its manifest ( requestedExecutionLevel, for example 'asInvoker' ).", "" ),
             [ 1 ] = ( "The program does not block a restart or a sign-out of Windows.", "" ),
             [ 10 ] = ( "No service or driver of the program loads in safe mode.", "" ),
-            [ 16 ] = ( "Logs of the installation for several users.", "" ),
+            [ 16 ] = ( "The logs of Application Verifier ( AppVerifier ) from the checks for several users.", "" ),
             [ 15 ] = ( "Registry writes during the installation for several users.", "" ),
             [ 13 ] = ( "The installer for all users does not write into the folder of one user.", "" ),
             [ 21 ] = ( "The kit starts the program through its shortcut in the Start menu and watches for crashes and hangs.",
@@ -165,7 +166,13 @@ namespace WindowsHelloDemo
             }   // end: one requirement
             if ( tests.Count == 0 )
                 problems.Add( "the report holds no test" );
-            return ( new CertReportContent( file, ( ( string? ) root.Attribute( "OVERALL_RESULT" ) ?? "" ).Trim( ).ToUpperInvariant( ),
+            string overall = ( ( string? ) root.Attribute( "OVERALL_RESULT" ) ?? "" ).Trim( ).ToUpperInvariant( );
+            if ( overall.Length == 0 )
+            {   // no overall result
+                problems.Add( "the report has no overall result" );
+                overall = "NO RESULT";
+            }   // end: no overall result
+            return ( new CertReportContent( file, overall,
                 ( string? ) root.Attribute( "VERSION" ) ?? "", ( string? ) root.Attribute( XNamespace.Xml + "lang" ) ?? "",
                 ( string? ) root.Attribute( "ReportGenerationTime" ) ?? "", tests, problems ) );
 
@@ -204,9 +211,9 @@ namespace WindowsHelloDemo
             string counts = string.Join( ", ", report.Tests.GroupBy( t => t.Result ).OrderBy( g => g.Key == "PASS" ? 0 : 1 )
                 .Select( g => $"{g.Count( )} {g.Key}" ) );
             lines.Add( $"Report of the App Certification Kit {report.KitVersion}, {report.Time}, language {report.Language}: '{report.File}'" );
-            lines.Add( $"Overall result: {report.Overall}; {report.Tests.Count} tests: {counts}." );
+            lines.Add( report.Tests.Count == 0 ? $"Overall result: {report.Overall}; no tests." : $"Overall result: {report.Overall}; {report.Tests.Count} tests: {counts}." );
             string fromTests = OverallOf( report.Tests );
-            if ( report.Tests.Count > 0 && fromTests != report.Overall )
+            if ( report.Tests.Count > 0 && report.Overall != "NO RESULT" && fromTests != report.Overall )
                 lines.Add( $"Note: the tests give {fromTests}, the report says {report.Overall}." );
             foreach ( string problem in report.Problems )
                 lines.Add( "Not read: " + problem + "." );

@@ -499,13 +499,13 @@ The Windows App Certification Kit of the Windows SDK installs a program from its
 appcert.exe test -apptype desktop -setuppath "<installer>.msi" -setupcommandline "/qn /norestart" -waittimeout 900 -appusage permachine -reportoutputpath "<report>.xml"
 ```
 
-`appcert.exe` lies in `C:\Program Files (x86)\Windows Kits\10\App Certification Kit` and asks for administrator rights. The folder `CertReports` next to the demo holds two reports of this computer ( kit 10.0.26100.7705 ), taken with an installer made for this test from the WPF template EmptyWPFwithScroll of the author: `before.xml` as the template comes, `after.xml` with three changes. Paths that named the user were replaced, the parts about the computer ( installed programs, certificates, Secure Boot, the id of the run ) were taken out; the results are those of the original reports ( checked by the tests below ).
+`appcert.exe` lies in `C:\Program Files (x86)\Windows Kits\10\App Certification Kit` and asks for administrator rights. The folder `CertReports` next to the demo holds two reports of this computer ( kit 10.0.26100.7705 ), taken with an installer made for this test from the WPF template EmptyWPFwithScroll of the author: `before.xml` as the template comes, `after.xml` with three changes. Paths that named the user were replaced by `C:\Users\user\Downloads\` ( so the place shown for test 7 and the installer in test 2 is not the real one ), the parts about the computer ( installed programs, certificates, Secure Boot, the id of the run ) were taken out; the results are those of the original reports ( checked by the tests below ).
 
 ```c#
                     if ( !int.TryParse( ( string? ) test.Attribute( "INDEX" ), out int index ) || index <= 0 )
 ```
 
-The tests are recognised by their number ( `INDEX` ), not by their name: the kit writes names, descriptions and messages in the language of Windows, here German. The explanations of the demo are in English and belong to the number; a number the demo does not know shows the description of the kit.
+The tests are recognised by their number ( `INDEX` ), not by their name: the kit writes names, descriptions and messages in the language of Windows, here German. The explanations of the demo are in English and belong to the number; what a test checks follows the description of the kit, 'measured here' only what the two runs showed; a number the demo does not know shows the description of the kit.
 
 ```c#
             XmlReaderSettings settings = new XmlReaderSettings
@@ -526,7 +526,7 @@ What the two reports show ( measured here, 09.12.2026 ):
 
 |Test|before|after|What helped|
 |-|-|-|-|
-|12 remove all files and folders|WARNING|PASS|`ARPNOMODIFY`: the kit uninstalls with the command shown in 'Installed apps'. WiX writes `MsiExec.exe /I{…}` there ( change ), which removes nothing without a window; with `ARPNOMODIFY` it is `/X{…}`|
+|12 remove all files and folders|WARNING|PASS|`ARPNOMODIFY`: the kit uninstalls with the command shown in 'Installed apps', as it stands ( read in its log ). WiX writes `MsiExec.exe /I{…}` there ( change ); the kit started it, and the program stayed. With `ARPNOMODIFY` it is `/X{…}`|
 |7 install into 'Program Files'|WARNING|PASS|`ARPINSTALLLOCATION`: without it the kit took the folder the installer was started from|
 |2 signed files|WARNING|PASS|exe, dll and installer signed ( with a certificate only this computer trusts )|
 |3 writing into %WINDIR%|WARNING|WARNING|four files `~DF….TMP` in `C:\Windows\SystemTemp`, most likely from Windows Installer itself ( assumption )|
@@ -548,7 +548,7 @@ Pitfalls found with the kit:
 - during the run it turns off the Program Compatibility Assistant service ( `PcaSvc` ) and the Fault Tolerant Heap. After a complete run both were back; after a run that stopped they stayed off and had to be set back by hand;
 - `appcert reset` sets nothing back and deletes the logs of the kit; copy them first.
 
-**Not chosen: the demo does not start the kit itself.** The kit needs administrator rights, installs and uninstalls a program for 2 to 6 minutes ( measured: 1 min 50 s and 5 min 34 s ), turns off services and does not turn them on again after a stop, keeps removed programs in mind through the inventory and waits for a click during the uninstall. That is a step to do on purpose, not an item in a menu. Reading the report needs no rights.
+**Not chosen: the demo does not start the kit itself.** The kit needs administrator rights, installs and uninstalls a program for minutes ( measured here: 1 min 50 s and 5 min 34 s ), turns off services and does not turn them on again after a stop, keeps removed programs in mind through the inventory and waits for a click during the uninstall. That is a step to do on purpose, not an item in a menu. Reading the report needs no rights.
 
 **Limits:** only reports of kit 10.0.26100.7705 in German were read; the English explanations belong to the numbers measured here. An English report was not available; the tests make one by replacing the names.
 
@@ -564,9 +564,9 @@ Pitfalls found with the kit:
 - 'PerfShared' 0.1: what the demo and `WprHelper` share in chapter 5: the `EventSource` of the demo, the profiles for `wpr` and `wpaexporter`, reading the table, the lines of the pipe.
 - 'PerfCheck' 0.1.1: chapter 5 on the side of the demo, without rights: checks `WprHelper` ( one file, signature ), pipe, start of `WprHelper` through UAC, the events around the work, the report; no user interface of its own.
 - 'WprHelper' 0.1 ( own program `WprHelper.exe`, folder `WprHelper`, published as one single file next to the demo when it is built, project file 0.1.1 ): chapter 5 with administrator rights, no window.
-- 'CertReport' 0.1: chapter 6, reads a report of the App Certification Kit, explains it by the numbers of the tests and compares two reports; only reading, no rights; no user interface of its own.
+- 'CertReport' 0.1.1: chapter 6, reads a report of the App Certification Kit, explains it by the numbers of the tests and compares two reports; only reading, no rights; no user interface of its own.
 - 'MainWindow' 0.5.2 and 'App' 0.1: the demo, one menu for every chapter. All versions are shown at the start; closing waits for 3d.
-- Package number 0.6.5 ( `Version` in the project file ). Every source file carries its own number in its head, also the XAML and project files.
+- Package number 0.6.6 ( `Version` in the project file ). Every source file carries its own number in its head, also the XAML and project files.
 - .NET 11, `net11.0-windows10.0.26100.0` ( release 11.0.0 ). The Windows part comes from the package `Microsoft.Windows.SDK.NET.Ref`, which the .NET SDK fetches by itself.
 - Chapters 3, 4 and 5 need the Windows SDK ( `signtool`, `makecat`, `cdb`, and for chapter 5 the Windows Performance Toolkit with `wpr` and `wpaexporter` ); without it they say so. Chapter 6 needs only the report; the kit that writes it is part of the Windows SDK. Chapter 4 takes `cdb` from WinDbg ( package of Microsoft ) instead, when it is installed.
 - Package `Microsoft.Diagnostics.Runtime` 4.2.751201 ( release, signed by Microsoft and nuget.org ). With .NET 11 it puts these libraries into the program folder ( 3.3 MB together with ClrMD, counted in the built folder ): Azure.Core, Azure.Identity, Microsoft.Bcl.AsyncInterfaces, Microsoft.Diagnostics.NETCore.Client, Microsoft.Identity.Client, Microsoft.Identity.Client.Extensions.Msal, Microsoft.IdentityModel.Abstractions, Microsoft.Security.AntiSSRF, System.ClientModel, System.Memory.Data. Only release versions are used.
@@ -707,10 +707,11 @@ State 09.12.2026 ( chapter 6 ), same computer, without administrator rights, bui
 |the two real reports: overall result, 17 PASS / 6 WARNING and 20 PASS / 3 WARNING, the numbers of the warnings, the measured causes for 12, 7 and 2; compared: exactly 2, 7 and 12 from WARNING to PASS; a report compared with itself: nothing changed|test program on the original reports|as expected|
 |the copies in `CertReports` have the same result per test as the originals and contain nothing of the user or the computer; the same search finds something in the originals|the same|as expected|
 |an English report ( names replaced ): the explanations and the comparison with the German one stay right|the same, report made by the test|as expected|
-|an unknown number, a missing result, a number twice, a test without a number, FAIL, an overall result that does not fit the tests, more than 10 messages, a test in one report only|the same, reports changed by the test|as expected|
+|an unknown number, a missing result, a number twice, a test without a number, FAIL, an overall result that does not fit the tests, no overall result, a report without tests, more than 10 messages, a test in one report only|the same, reports changed by the test|as expected|
+|the explanations of tests 6 and 16 follow the description of the kit ( 'installation', 'AppVerifier' ), the one of test 12 does not claim what was not measured|the same|as expected; 'CertReport' 0.1 fails exactly these checks and the two on a missing overall result and on a report without tests ( 8 checks )|
 |refused with a clear message: a broken file, an empty one, one over 50 MB, a missing one, another kind of XML, a DTD ( an external entity in an attribute and in the content, an internal one, an entity bomb ); the content of the file named by the external entity appears nowhere|the same|as expected; the bomb refused in a few ms|
 |copies with one protection taken out must fail: tests matched by name instead of number, DTD allowed, WARNING read as PASS|the tests above against each copy, and the unchanged source as a control|each fails ( 4, 4 and 19 checks ); the control passes. With the DTD allowed .NET still refuses the entity in an attribute and stops the bomb by its own limit, so the internal entity and the one in the content were added: with the DTD allowed they are read|
-|the menu in the real demo: version line, the six chapter menus in order, explain `before.xml` from the folder next to the program, cancel the dialog ( nothing written, menus enabled ), a broken file ( error line ), compare before and after ( the dialogs ask BEFORE and AFTER, three tests changed ), cancel the second dialog|test program with UI automation, the file dialogs filled through Win32|as expected; each report shown in under half a second|
+|the menu in the real demo: version line, the six chapter menus in order, explain `before.xml` from the folder next to the program, cancel the dialog ( nothing written, menus enabled ), a broken file ( error line ), compare before and after ( the dialogs ask BEFORE and AFTER, three tests changed ), cancel the second dialog, compare with a broken second file ( error line, menus enabled )|test program with UI automation, the file dialogs filled through Win32|as expected; each report shown in under half a second|
 
 Not tested in chapter 6: a report written by the kit on an English Windows, other versions of the kit, a report of the kit for a packaged app ( MSIX ).
 
