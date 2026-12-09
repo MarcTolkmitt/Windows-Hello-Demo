@@ -37,6 +37,8 @@ namespace WindowsHelloDemo
     /// WprHelper through UAC with the id of the pipe, checks that the other end of the pipe is that process, sends its own
     /// events around a small real work while the recording runs, then "stop", and shows what comes back.
     /// Time limits: 120 s until WprHelper is connected ( the question of UAC is open during that time ), then 120 s for the rest.
+    /// Since 0.1.1 ( R14 ): before Windows is asked, WprHelper.exe must be one single file without loose files next to it, and
+    /// its signature must be valid or absent ( CheckHelper ).
     /// No user interface, no message boxes; the finger is asked before, by the window.
     /// created on: 09.12.26
     /// last edit: 09.12.26
@@ -44,7 +46,7 @@ namespace WindowsHelloDemo
     public static class PerfCheck
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.1";
+        public static readonly string version = "0.1.1";
 
         const int ERROR_CANCELLED = 1223;   // UAC: the user said no
 
@@ -79,6 +81,9 @@ namespace WindowsHelloDemo
             {
                 if ( !File.Exists( helper ) )
                     return ( Report( $"not started: {Path.GetFileName( helper )} is missing next to the program ( {Path.GetDirectoryName( helper )} )" ) );
+                string? refused = CheckHelper( helper, notes );
+                if ( refused != null )
+                    return ( Report( refused ) );
                 Guid id = Guid.NewGuid( );
                 using NamedPipeServerStream pipe = NamedPipeServerStreamAcl.Create( PerfShared.PipeName( id ), PipeDirection.InOut, 1,
                     PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.FirstPipeInstance, 0, 0, PipeRules( ) );
@@ -132,6 +137,33 @@ namespace WindowsHelloDemo
             }   // end: the demo goes on
 
         }   // end: Task<PerfReport> Run
+
+        /// <summary>
+        /// Before Windows is asked ( R14 ): WprHelper is one single file, so loose files that would tell .NET what to load
+        /// ( left over from an older build or put there ) are refused; its signature must be valid or absent. Signed but not
+        /// valid ( changed, broken, not trusted, expired ) is refused. null = start it; the note names the signer.
+        /// Limit: the file lies in a folder this user may change, between this check and the start it could still be swapped.
+        /// </summary>
+        static string? CheckHelper( string helper, List<string> notes )
+        {
+            string folder = Path.GetDirectoryName( helper ) ?? "";
+            foreach ( string loose in new[ ] { "WprHelper.dll", "WprHelper.deps.json", "WprHelper.runtimeconfig.json", "WprHelper.runtimeconfig.dev.json" } )
+                if ( File.Exists( Path.Combine( folder, loose ) ) )
+                    return ( $"not started: {loose} lies next to WprHelper.exe; WprHelper is one single file, a loose file there is left over from an older build or was put there ( build again, or delete it ); Windows was not asked" );
+            SignatureResult signature = SignatureCheck.Check( helper );
+            if ( signature.Valid )
+            {   // signed and valid
+                notes.Add( $"WprHelper.exe is signed by {signature.Signer}, the signature is valid ( checked before Windows asked )" );
+                return ( null );
+            }   // end: signed and valid
+            if ( signature.State == SignatureState.NotSigned )
+            {   // as built from the repository
+                notes.Add( "WprHelper.exe is not signed, so Windows names an unknown publisher" );
+                return ( null );
+            }   // end: as built from the repository
+            return ( $"not started: the signature of WprHelper.exe is not valid ( {signature.State}: {signature.Text} ); Windows was not asked" );
+
+        }   // end: string? CheckHelper
 
         /// <summary>
         /// the lines with WprHelper; null when it has recorded, else the reason

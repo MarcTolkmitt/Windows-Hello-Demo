@@ -1,21 +1,27 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- file: WprHelper.csproj, version 0.1
+  <!-- file: WprHelper.csproj, version 0.1.1
        created on: 09.12.26
        last edit: 09.12.26
        chapter 5: the small program that the demo starts with administrator rights ( UAC ); no window. It compiles the
-       signature check and the shared part of the demo, the demo copies it next to itself ( Windows-Hello-Demo.csproj ). -->
+       signature check and the shared part of the demo, the demo publishes it next to itself ( Windows-Hello-Demo.csproj ).
+       One single file ( R14 ): UAC checks the signature of the exe only, so the code and the files that say what to load
+       ( dll, deps.json, runtimeconfig.json ) are bundled into it. It uses the installed .NET ( not self-contained ). Without
+       the Windows SDK target the file is 130 KB; with it the WinRT projection made it 28 MB ( measured 09.12.26 ). -->
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
     <RootNamespace>WindowsHelloDemo</RootNamespace>
     <AssemblyName>WprHelper</AssemblyName>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- for SignedCms in SignatureCheck.cs, as in the demo -->
     <UseWPF>true</UseWPF>
-    <Version>0.6.3</Version>
+    <Version>0.6.4</Version>
   </PropertyGroup>
 
   <ItemGroup>

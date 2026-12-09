@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- file: Windows-Hello-Demo.csproj, version 0.2.3 ( the package number is Version below )
+  <!-- file: Windows-Hello-Demo.csproj, version 0.2.4 ( the package number is Version below )
        created on: 01.12.26
        last edit: 09.12.26 -->
 
@@ -12,7 +12,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
-    <Version>0.6.3</Version>
+    <Version>0.6.4</Version>
   </PropertyGroup>
 
   <ItemGroup>
@@ -20,24 +20,17 @@
   </ItemGroup>
 
   <!-- chapter 5: WprHelper is a program of its own ( started with administrator rights ), not part of the demo's code;
-       it is built first and its files are copied next to the demo -->
+       it is published as one single file next to the demo ( R14 ), the loose files of older builds are removed there -->
   <ItemGroup>
     <Compile Remove="WprHelper\**" />
     <None Remove="WprHelper\**" />
     <ProjectReference Include="WprHelper\WprHelper.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
-  <Target Name="CopyWprHelper" AfterTargets="Build">
-    <MSBuild Projects="WprHelper\WprHelper.csproj" Targets="GetTargetPath">
-      <Output TaskParameter="TargetOutputs" ItemName="WprHelperAssembly" />
-    </MSBuild>
-    <PropertyGroup>
-      <WprHelperFolder>@(WprHelperAssembly->'%(RootDir)%(Directory)')</WprHelperFolder>
-    </PropertyGroup>
-    <ItemGroup>
-      <WprHelperFiles Include="$(WprHelperFolder)WprHelper.exe;$(WprHelperFolder)WprHelper.dll;$(WprHelperFolder)WprHelper.runtimeconfig.json;$(WprHelperFolder)WprHelper.deps.json" />
-    </ItemGroup>
-    <Copy SourceFiles="@(WprHelperFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  <Target Name="PublishWprHelper" AfterTargets="Build">
+    <MSBuild Projects="WprHelper\WprHelper.csproj" Targets="Publish"
+             Properties="Configuration=$(Configuration);PublishDir=$([System.IO.Path]::GetFullPath('$(OutDir)'))" />
+    <Delete Files="$(OutDir)WprHelper.dll;$(OutDir)WprHelper.deps.json;$(OutDir)WprHelper.runtimeconfig.json;$(OutDir)WprHelper.runtimeconfig.dev.json" />
   </Target>
 
 </Project>
