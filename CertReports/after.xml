@@ -1,0 +1,133 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml-stylesheet type='text/xsl' href='C:\ProgramData\Windows App Certification Kit\results.xsl'?>
+<REPORT xml:lang="de-DE" OVERALL_RESULT="WARNING" VERSION="10.0.26100.7705" LATEST_VERSION="" UPDATE_DOWNLOAD_URL="" TOOLSET_ARCHITECTURE="x64" APP_TYPE="Desktop" OSVERSION="10.0.26300.0" OS="Microsoft Windows 11 Home" PER_USER_APPLICATION="FALSE" PARTIAL_RUN="FALSE" LCID="1031" X64_ONLY="FALSE" VALIDATION_TYPE="CommandLine" ReportGenerationTime="09.12.2026 10:26:57">
+  <REQUIREMENTS>
+    <REQUIREMENT NUMBER="1" TITLE="Test der umkehrbaren Neuinstallation" RATIONALE="Eine umkehrbare Neuinstallation ermöglicht es Benutzern, Anwendungen auf ihrem System erfolgreich zu verwalten (bereitzustellen und zu entfernen).">
+      <TEST INDEX="12" NAME="Alle nicht freigegebenen Dateien und Ordner entfernen" DESCRIPTION="Alle neu installierten Programme wurden ordnungsgemäß entfernt." EXECUTIONTIME="00h:00m:00s.93ms" OPTIONAL="FALSE">
+        <MESSAGES />
+        <RESULT><![CDATA[PASS]]></RESULT>
+      </TEST>
+      <TEST INDEX="8" NAME="Keinen sofortigen Neustart während der Installation erzwingen" DESCRIPTION="Benutzer sollten die Möglichkeit haben, später einen Neustart durchzuführen." EXECUTIONTIME="00h:00m:01s.57ms" OPTIONAL="FALSE">
+        <MESSAGES />
+        <RESULT><![CDATA[PASS]]></RESULT>
+      </TEST>
+      <TEST INDEX="9" NAME="Keinen sofortigen Neustart während der Deinstallation erzwingen" DESCRIPTION="Benutzer sollten die Möglichkeit haben, später einen Neustart durchzuführen." EXECUTIONTIME="00h:00m:01s.60ms" OPTIONAL="FALSE">
+        <MESSAGES />
+        <RESULT><![CDATA[PASS]]></RESULT>
+      </TEST>
+      <TEST INDEX="5" NAME="Geeignete Werte für &quot;Software&quot; schreiben" DESCRIPTION="Geeignete Werte für &quot;Software&quot; schreiben." EXECUTIONTIME="00h:00m:00s.83ms" OPTIONAL="FALSE">
+        <MESSAGES />
+        <RESULT><![CDATA[PASS]]></RESULT>
+      </TEST>
+      <TEST INDEX="34" NAME="Einzelbenutzer-Registrierungsüberprüfung" DESCRIPTION="Überprüft ungültige Registrierungsschreibvorgänge während der Installation." EXECUTIONTIME="00h:00m:00s.78ms" OPTIONAL="FALSE">
+        <MESSAGES />
+        <RESULT><![CDATA[PASS]]></RESULT>
+      </TEST>
+    </REQUIREMENT>
+    <REQUIREMENT NUMBER="2" TITLE="Test der standardmäßigen Installation in den richtigen Ordnern" RATIONALE="Windows bietet bestimmte Orte im Dateisystem für die Speicherung von Programmen und Softwarekomponenten, freigegebenen Anwendungsdaten und Anwendungsdaten für einen bestimmten Benutzer.">
+      <TEST INDEX="7" NAME="In &quot;Programme&quot; installieren" DESCRIPTION="Beschreibung für die Installation in &quot;Programme&quot;." EXECUTIONTIME="00h:00m:00s.86ms" OPTIONAL="FALSE">
+        <MESSAGES />
+        <RESULT><![CDATA[PASS]]></RESULT>
+      </TEST>
+      <TEST INDEX="3" NAME="In %WINDIR% oder %SystemDrive% schreiben" DESCRIPTION="In %WINDIR% oder %SystemDrive% schreiben." EXECUTIONTIME="00h:00m:00s.79ms" OPTIONAL="FALSE">
+        <MESSAGES>
+          <MESSAGE TEXT="Datei C:\Windows\SystemTemp\~DF3446358FB5FC1C85.TMP wurde am falschen Ort geschrieben." />
+          <MESSAGE TEXT="Datei C:\Windows\SystemTemp\~DF449963C79A4CB516.TMP wurde am falschen Ort geschrieben." />
+          <MESSAGE TEXT="Datei C:\Windows\SystemTemp\~DFF86495AE00E0EE14.TMP wurde am falschen Ort geschrieben." />
+          <MESSAGE TEXT="Datei C:\Windows\SystemTemp\~DF4C51D4957E2C102E.TMP wurde am falschen Ort geschrieben." />
+        </MESSAGES>
+        <RESULT><![CDATA[WARNING]]></RESULT>
+      </TEST>
+      <TEST INDEX="41" NAME="Apps beim Start von Windows laden" DESCRIPTION="Apps beim Start von Windows laden." EXECUTIONTIME="00h:00m:00s.75ms" OPTIONAL="FALSE">
+        <MESSAGES />
+        <RESULT><![CDATA[PASS]]></RESULT>
+      </TEST>
+    </REQUIREMENT>
+    <REQUIREMENT NUMBER="3" TITLE="Test der digital signierten Dateien" RATIONALE="Mit einer digitalen Authenticode-Signatur können Benutzer sicher sein, dass die Software echt ist. Mit ihr kann auch festgestellt werden, ob eine Datei manipuliert, beispielsweise mit einem Virus infiziert wurde.">
+      <TEST INDEX="2" NAME="Signierte Treiber- und ausführbare Dateien installieren" DESCRIPTION="Signierte Treiber- und ausführbare Dateien installieren." EXECUTIONTIME="00h:00m:00s.95ms" OPTIONAL="FALSE">
+        <MESSAGES />
+        <RESULT><![CDATA[PASS]]></RESULT>
+      </TEST>
+    </REQUIREMENT>
+    <REQUIREMENT NUMBER="4" TITLE="Test der Unterstützung von x64 Windows" RATIONALE="Damit die Kompatibilität mit 64-Bit-Versionen von Windows erhalten bleibt, ist es notwendig, dass Anwendungen 64 Bit oder zumindest die reibungslose Ausführung von 32-Bit-Windows-Anwendungen unter 64 Bit unterstützen.">
+      <TEST INDEX="4" NAME="Plattformspezifische Dateien und Treiber installieren" DESCRIPTION="Plattformspezifische Dateien und Treiber installieren." EXECUTIONTIME="00h:00m:00s.75ms" OPTIONAL="FALSE">
+        <MESSAGES />
+        <RESULT><![CDATA[PASS]]></RESULT>
+      </TEST>
+    </REQUIREMENT>
+    <REQUIREMENT NUMBER="5" TITLE="Test der Betriebssystemversion-Überprüfung" RATIONALE="Anwendungen dürfen Versionen nicht auf Gleichheit prüfen (== 5.1). Wenn Sie eine bestimmte Funktion benötigen, prüfen Sie, ob die Funktion verfügbar ist. Wenn Sie Windows XP benötigen, prüfen Sie auf Windows XP oder höher (&gt;= 5.1). Auf diese Weise funktioniert Ihr Erkennungscode auch unter zukünftigen Versionen von Windows. Installationsprogramme für Treiber und Module für die Deinstallation sollten nie die Betriebssystemversion überprüfen.">
+      <TEST INDEX="6" NAME="Ordnungsgemäße Betriebssystemversion-Prüfung" DESCRIPTION="Während der Installation eine ordnungsgemäße Betriebssystemversion-Prüfung durchführen." EXECUTIONTIME="00h:00m:01s.62ms" OPTIONAL="FALSE">
+        <MESSAGES />
+        <RESULT><![CDATA[PASS]]></RESULT>
+      </TEST>
+    </REQUIREMENT>
+    <REQUIREMENT NUMBER="6" TITLE="Test der Benutzerkontensteuerung (UAC)" RATIONALE="Die meisten Anwendungen erfordern zur Laufzeit keine Administratorberechtigungen. Die Ausführung als Standardbenutzer sollte ausreichen. Windows-Anwendungen müssen ein (eingebettetes oder externes) Manifest zur Definition der Ausführungsebene besitzen, mit dem das Betriebssystem die Information erhält, welche Berechtigungen zur Ausführung der Anwendung benötigt werden.">
+      <TEST INDEX="11" NAME="Ausführungsebene der Benutzerkontensteuerung" DESCRIPTION="Windows®-Anwendungen müssen ein (eingebettetes oder externes) Manifest zur Definition der Ausführungsebene besitzen, mit dem das Betriebssystem die Information erhält, welche Berechtigungen zur Ausführung der Anwendung benötigt werden." EXECUTIONTIME="00h:00m:01s.94ms" OPTIONAL="FALSE">
+        <MESSAGES />
+        <RESULT><![CDATA[PASS]]></RESULT>
+      </TEST>
+    </REQUIREMENT>
+    <REQUIREMENT NUMBER="7" TITLE="An System-Neustart-Manager-Meldungen halten" RATIONALE="Bei einem kritischen Herunterfahren wird an Anwendungen, die auf WM_QUERYENDSESSION hin FALSE zurückgeben, WM_ENDSESSION gesendet, und sie werden geschlossen. Anwendungen, deren Zeitlimit als Reaktion auf WM_QUERYENDSESSION abläuft, werden beendet.">
+      <TEST INDEX="1" NAME="Neustart nicht blockieren" DESCRIPTION="Den Neustart nicht blockieren." EXECUTIONTIME="00h:00m:32s.54ms" OPTIONAL="FALSE">
+        <MESSAGES />
+        <RESULT><![CDATA[PASS]]></RESULT>
+      </TEST>
+    </REQUIREMENT>
+    <REQUIREMENT NUMBER="8" TITLE="Test des abgesicherten Modus" RATIONALE="Standardmäßig werden die meisten Treiber und Dienste, die nicht mit Windows vorinstalliert wurden, nicht im abgesicherten Modus gestartet. Sie sollten deaktiviert bleiben, sofern sie nicht für grundlegende Systemvorgänge oder für Diagnose und Wiederherstellung benötigt werden.">
+      <TEST INDEX="10" NAME="Dienste und Treiber nicht im abgesicherten Modus laden" DESCRIPTION="Standardmäßig werden die meisten Treiber und Dienste, die nicht mit Windows vorinstalliert wurden, nicht im abgesicherten Modus gestartet. Sie sollten deaktiviert bleiben, sofern sie nicht für grundlegende Systemvorgänge oder für Diagnose und Wiederherstellung benötigt werden." EXECUTIONTIME="00h:00m:01s.60ms" OPTIONAL="FALSE">
+        <MESSAGES />
+        <RESULT><![CDATA[PASS]]></RESULT>
+      </TEST>
+    </REQUIREMENT>
+    <REQUIREMENT NUMBER="9" TITLE="Test der Mehrbenutzersitzungen" RATIONALE="Windows-Benutzer sollten in der Lage sein, ohne Konflikte oder Unterbrechungen gleichzeitige Sitzungen auszuführen. Bei Anwendungen muss sichergestellt sein, dass es sich nicht auf ihre normale Funktionalität auswirkt, wenn sie in mehreren Sitzungen lokal oder remote ausgeführt werden. Anwendungseinstellungen und Datendateien sollten nicht benutzerübergreifend beibehalten werden. Privatsphäre und Voreinstellungen eines Benutzers sollten in der Benutzersitzung isoliert sein.">
+      <TEST INDEX="16" NAME="Mehrbenutzerprüfprotokolle" DESCRIPTION="AppVerifier-Protokolle für Mehrbenutzerprüfungen." EXECUTIONTIME="00h:00m:00s.85ms" OPTIONAL="FALSE">
+        <MESSAGES />
+        <RESULT><![CDATA[PASS]]></RESULT>
+      </TEST>
+      <TEST INDEX="15" NAME="Mehrbenutzer-Registrierungsüberprüfung" DESCRIPTION="Überprüft ungültige Registrierungsschreibvorgänge während der Installation." EXECUTIONTIME="00h:00m:00s.77ms" OPTIONAL="FALSE">
+        <MESSAGES />
+        <RESULT><![CDATA[PASS]]></RESULT>
+      </TEST>
+      <TEST INDEX="13" NAME="Nicht in Ordner &quot;Benutzer&quot; schreiben" DESCRIPTION="Nicht in den Ordner &quot;Benutzer&quot; schreiben." EXECUTIONTIME="00h:00m:00s.78ms" OPTIONAL="FALSE">
+        <MESSAGES />
+        <RESULT><![CDATA[PASS]]></RESULT>
+      </TEST>
+    </REQUIREMENT>
+    <REQUIREMENT NUMBER="10" TITLE="Bereitstellungs- und Starttests" RATIONALE="Anwendungsfehler wie Abstürze und Blockaden stellen größere Unterbrechungen für Benutzer dar und sorgen für Frustration. Die Beseitigung dieser Fehler verbessert die Stabilität und Zuverlässigkeit von Anwendungen und bietet Benutzern insgesamt eine bessere Anwendungserfahrung.">
+      <TEST INDEX="21" NAME="Abstürze und Hängen" DESCRIPTION="Beim Testen nicht abstürzen oder blockieren." EXECUTIONTIME="00h:00m:01s.67ms" OPTIONAL="FALSE">
+        <MESSAGES />
+        <RESULT><![CDATA[PASS]]></RESULT>
+      </TEST>
+    </REQUIREMENT>
+    <REQUIREMENT NUMBER="11" TITLE="Test der Kompatibilität und Flexibilität" RATIONALE="Wenn Windows ermittelt, dass eine Anwendung einen inkompatiblen Vorgang ausgeführt hat, wird ein Kompatibilitätspatch angewendet und so dafür gesorgt, dass die Anwendung sich richtig verhält. Dies gewährleistet eine positive Benutzererfahrung. Anwendungen sollten sich nicht auf dieses Verhalten verlassen, da sie nur für die ordnungsgemäße Funktion von älteren Anwendungen unter Windows bereitgestellt wird.">
+      <TEST INDEX="22" NAME="Kompatibilitätspatches" DESCRIPTION="Kompatibilitätspatches." EXECUTIONTIME="00h:00m:00s.78ms" OPTIONAL="FALSE">
+        <MESSAGES />
+        <RESULT><![CDATA[PASS]]></RESULT>
+      </TEST>
+      <TEST INDEX="20" NAME="Benutzermodus-Hooking mit AppInit_DLLs" DESCRIPTION="Benutzermodus-Hooking mit AppInit_DLLs." EXECUTIONTIME="00h:00m:01s.58ms" OPTIONAL="FALSE">
+        <MESSAGES />
+        <RESULT><![CDATA[PASS]]></RESULT>
+      </TEST>
+      <TEST INDEX="64" NAME="Kompatibilitätsmanifest" DESCRIPTION="Windows®-Anwendungen müssen über ein Kompatibilitätsmanifest verfügen, damit das Betriebssystem die von der Anwendung benötigte Unterstützung bereitstellen kann." EXECUTIONTIME="00h:00m:01s.93ms" OPTIONAL="FALSE">
+        <MESSAGES>
+          <MESSAGE TEXT="Datei &quot;C:\Program Files\EmptyWPFwithScroll Gegenprobe\EmptyWPFwithScroll.exe&quot; besitzt kein Kompatibilitätsmanifest." />
+        </MESSAGES>
+        <RESULT><![CDATA[WARNING]]></RESULT>
+      </TEST>
+    </REQUIREMENT>
+    <REQUIREMENT NUMBER="14" TITLE="Test der Windows-Sicherheitsfunktionen" RATIONALE="Anwendungen müssen Windows-Sicherheitsfunktionen übernehmen.">
+      <TEST INDEX="33" NAME="Analyzer für Binärdateien" DESCRIPTION="Analyse von Sicherheitsfunktionen, die für Binärdateien aktiviert sind" EXECUTIONTIME="00h:00m:00s.93ms" OPTIONAL="FALSE">
+        <MESSAGES />
+        <RESULT><![CDATA[PASS]]></RESULT>
+      </TEST>
+    </REQUIREMENT>
+    <REQUIREMENT NUMBER="26" TITLE="Unterstützung für hohe DPI-Werte" RATIONALE="Die Anwendung muss als mit DPI-Werten kompatibel festgelegt sein, damit die Benutzeroberfläche in einer Vielzahl von Anzeigeeinstellungen mit hohen DPI-Werten konsistent gut dargestellt wird.">
+      <TEST INDEX="65" NAME="Hoher DPI-Wert" DESCRIPTION="Win32-Anwendungen müssen als mit DPI-Werten kompatibel festgelegt sein, damit ihre Benutzeroberfläche in einer Vielzahl von Anzeigeeinstellungen mit hohen DPI-Werten konsistent gut dargestellt wird." EXECUTIONTIME="00h:00m:02s.14ms" OPTIONAL="FALSE">
+        <MESSAGES>
+          <MESSAGE TEXT="Die Datei &quot;C:\Program Files\EmptyWPFwithScroll Gegenprobe\EmptyWPFwithScroll.exe&quot; ist nicht als mit DPI-Werten kompatibel im Manifest festgelegt." />
+        </MESSAGES>
+        <RESULT><![CDATA[WARNING]]></RESULT>
+      </TEST>
+    </REQUIREMENT>
+  </REQUIREMENTS>
+</REPORT>

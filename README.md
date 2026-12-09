@@ -491,6 +491,67 @@ Signed on this computer with a key of its own ( not part of this repository ): t
 
 **Update 09.12.26: the reason for 'only No' was found, it was not the signature.** On this computer Windows asks for a sign-in instead of Yes or No ( 'Prompt for credentials on the secure desktop', `ConsentPromptBehaviorAdmin` = 1, set on purpose ). Then the question of Windows is the finger itself: while it waits for the finger it shows only 'No'. The logs of the biometric service and the security log show it: every run that recorded had two fingers ( one for the demo, one for Windows ) and a sign-in of `consent.exe`; the run with 'only No' had one finger and no sign-in. Unsigned runs needed the second finger the same way. On a computer with the usual setting Windows asks 'Yes' or 'No'.
 
+## 6. App Certification Kit ( appcert )
+
+The Windows App Certification Kit of the Windows SDK installs a program from its installer, starts it, uninstalls it and writes a report: 23 tests for a desktop program, each PASS, WARNING or FAIL. The menu '6: App Certification Kit (appcert)' reads such a report and explains it, or compares two of them. The demo starts nothing and writes nothing; the kit is run beforehand, by hand.
+
+```
+appcert.exe test -apptype desktop -setuppath "<installer>.msi" -setupcommandline "/qn /norestart" -waittimeout 900 -appusage permachine -reportoutputpath "<report>.xml"
+```
+
+`appcert.exe` lies in `C:\Program Files (x86)\Windows Kits\10\App Certification Kit` and asks for administrator rights. The folder `CertReports` next to the demo holds two reports of this computer ( kit 10.0.26100.7705 ), taken with an installer made for this test from the WPF template EmptyWPFwithScroll of the author: `before.xml` as the template comes, `after.xml` with three changes. Paths that named the user were replaced, the parts about the computer ( installed programs, certificates, Secure Boot, the id of the run ) were taken out; the results are those of the original reports ( checked by the tests below ).
+
+```c#
+                    if ( !int.TryParse( ( string? ) test.Attribute( "INDEX" ), out int index ) || index <= 0 )
+```
+
+The tests are recognised by their number ( `INDEX` ), not by their name: the kit writes names, descriptions and messages in the language of Windows, here German. The explanations of the demo are in English and belong to the number; a number the demo does not know shows the description of the kit.
+
+```c#
+            XmlReaderSettings settings = new XmlReaderSettings
+            {
+                DtdProcessing = DtdProcessing.Prohibit,
+                XmlResolver = null,
+```
+
+A report is a file from somewhere. The demo refuses a DTD ( so no entities and nothing loaded from elsewhere ), reads at most 50 MB and says clearly when a file is empty, no XML or no report of the kit. A test without a number, a number twice or a test without a result is named, not guessed.
+
+```c#
+            foreach ( int index in old.Keys.Union( now.Keys ).OrderBy( i => i ) )
+```
+
+'Compare two certification reports' shows only the tests whose result changed, by number; a test in only one of the reports shows as 'missing' on the other side.
+
+What the two reports show ( measured here, 09.12.2026 ):
+
+|Test|before|after|What helped|
+|-|-|-|-|
+|12 remove all files and folders|WARNING|PASS|`ARPNOMODIFY`: the kit uninstalls with the command shown in 'Installed apps'. WiX writes `MsiExec.exe /I{…}` there ( change ), which removes nothing without a window; with `ARPNOMODIFY` it is `/X{…}`|
+|7 install into 'Program Files'|WARNING|PASS|`ARPINSTALLLOCATION`: without it the kit took the folder the installer was started from|
+|2 signed files|WARNING|PASS|exe, dll and installer signed ( with a certificate only this computer trusts )|
+|3 writing into %WINDIR%|WARNING|WARNING|four files `~DF….TMP` in `C:\Windows\SystemTemp`, most likely from Windows Installer itself ( assumption )|
+|64 compatibility manifest|WARNING|WARNING|not changed: the template is the author's|
+|65 high DPI|WARNING|WARNING|the same|
+
+The two lines in the WiX file of the installer ( the whole setup stays outside of this repository ):
+
+```xml
+<Property Id="ARPNOMODIFY" Value="1" />
+<SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize" />
+```
+
+Pitfalls found with the kit:
+
+- it needs a shortcut in the Start menu; without one it stops the whole run ( 'No shortcut detected' ) and writes no report;
+- it finds the installed program through the program inventory of Windows. A program removed earlier with the same name and version stays there with its old product code, also after `appcert reset`, and the kit then waits for that old product. Every test installer needs its own product name;
+- it uninstalls with `/X` but without `/qn`, so Windows Installer asks 'Do you really want to uninstall this product?'; somebody has to click 'Yes';
+- during the run it turns off the Program Compatibility Assistant service ( `PcaSvc` ) and the Fault Tolerant Heap. After a complete run both were back; after a run that stopped they stayed off and had to be set back by hand;
+- `appcert reset` sets nothing back and deletes the logs of the kit; copy them first.
+
+**Not chosen: the demo does not start the kit itself.** The kit needs administrator rights, installs and uninstalls a program for 2 to 6 minutes ( measured: 1 min 50 s and 5 min 34 s ), turns off services and does not turn them on again after a stop, keeps removed programs in mind through the inventory and waits for a click during the uninstall. That is a step to do on purpose, not an item in a menu. Reading the report needs no rights.
+
+**Limits:** only reports of kit 10.0.26100.7705 in German were read; the English explanations belong to the numbers measured here. An English report was not available; the tests make one by replacing the names.
+
 ## Classes and requirements
 
 - 'WindowsHello' 0.1.2: asks Windows Hello, no user interface of its own, one question at a time.
@@ -503,10 +564,11 @@ Signed on this computer with a key of its own ( not part of this repository ): t
 - 'PerfShared' 0.1: what the demo and `WprHelper` share in chapter 5: the `EventSource` of the demo, the profiles for `wpr` and `wpaexporter`, reading the table, the lines of the pipe.
 - 'PerfCheck' 0.1.1: chapter 5 on the side of the demo, without rights: checks `WprHelper` ( one file, signature ), pipe, start of `WprHelper` through UAC, the events around the work, the report; no user interface of its own.
 - 'WprHelper' 0.1 ( own program `WprHelper.exe`, folder `WprHelper`, published as one single file next to the demo when it is built, project file 0.1.1 ): chapter 5 with administrator rights, no window.
-- 'MainWindow' 0.5.1 and 'App' 0.1: the demo, one menu for every chapter. All versions are shown at the start; closing waits for 3d.
-- Package number 0.6.4 ( `Version` in the project file ). Every source file carries its own number in its head, also the XAML and project files.
+- 'CertReport' 0.1: chapter 6, reads a report of the App Certification Kit, explains it by the numbers of the tests and compares two reports; only reading, no rights; no user interface of its own.
+- 'MainWindow' 0.5.2 and 'App' 0.1: the demo, one menu for every chapter. All versions are shown at the start; closing waits for 3d.
+- Package number 0.6.5 ( `Version` in the project file ). Every source file carries its own number in its head, also the XAML and project files.
 - .NET 11, `net11.0-windows10.0.26100.0` ( release 11.0.0 ). The Windows part comes from the package `Microsoft.Windows.SDK.NET.Ref`, which the .NET SDK fetches by itself.
-- Chapters 3, 4 and 5 need the Windows SDK ( `signtool`, `makecat`, `cdb`, and for chapter 5 the Windows Performance Toolkit with `wpr` and `wpaexporter` ); without it they say so. Chapter 4 takes `cdb` from WinDbg ( package of Microsoft ) instead, when it is installed.
+- Chapters 3, 4 and 5 need the Windows SDK ( `signtool`, `makecat`, `cdb`, and for chapter 5 the Windows Performance Toolkit with `wpr` and `wpaexporter` ); without it they say so. Chapter 6 needs only the report; the kit that writes it is part of the Windows SDK. Chapter 4 takes `cdb` from WinDbg ( package of Microsoft ) instead, when it is installed.
 - Package `Microsoft.Diagnostics.Runtime` 4.2.751201 ( release, signed by Microsoft and nuget.org ). With .NET 11 it puts these libraries into the program folder ( 3.3 MB together with ClrMD, counted in the built folder ): Azure.Core, Azure.Identity, Microsoft.Bcl.AsyncInterfaces, Microsoft.Diagnostics.NETCore.Client, Microsoft.Identity.Client, Microsoft.Identity.Client.Extensions.Msal, Microsoft.IdentityModel.Abstractions, Microsoft.Security.AntiSSRF, System.ClientModel, System.Memory.Data. Only release versions are used.
 - License: Apache 2.0, file `LICENSE`.
 
@@ -637,6 +699,20 @@ State 09.12.2026 ( chapter 5 ), same computer, built from commit `7345095`; the 
 |a copy of the demo without this check must fail|the tests above against that copy|it fails ( 6 checks ). The changed file then really ran with administrator rights for 11 s: the byte changed lay where it did not break the program|
 |the cases of the table above again ( profiles, table, `WprHelper` without rights, the whole way, no 'stop', a running recording )|test program, without and with administrator rights|as expected|
 |chapter 5 in the real demo with the single file, not signed: the finger, Windows asks, 'Yes': three events, the work 'available', the report says 'not signed'; afterwards no `WprHelper`, no folder, `wpr` not recording|by hand, the text read from the window by UI automation|as expected; 29.5 s in all with the two questions, `wpaexporter` 10.5 s this time|
+
+State 09.12.2026 ( chapter 6 ), same computer, without administrator rights, built from the commit that adds these lines into an empty folder; the DLL in the test folder compared by its hash.
+
+|What it checks and why|How|Result|
+|-|-|-|
+|the two real reports: overall result, 17 PASS / 6 WARNING and 20 PASS / 3 WARNING, the numbers of the warnings, the measured causes for 12, 7 and 2; compared: exactly 2, 7 and 12 from WARNING to PASS; a report compared with itself: nothing changed|test program on the original reports|as expected|
+|the copies in `CertReports` have the same result per test as the originals and contain nothing of the user or the computer; the same search finds something in the originals|the same|as expected|
+|an English report ( names replaced ): the explanations and the comparison with the German one stay right|the same, report made by the test|as expected|
+|an unknown number, a missing result, a number twice, a test without a number, FAIL, an overall result that does not fit the tests, more than 10 messages, a test in one report only|the same, reports changed by the test|as expected|
+|refused with a clear message: a broken file, an empty one, one over 50 MB, a missing one, another kind of XML, a DTD ( an external entity in an attribute and in the content, an internal one, an entity bomb ); the content of the file named by the external entity appears nowhere|the same|as expected; the bomb refused in a few ms|
+|copies with one protection taken out must fail: tests matched by name instead of number, DTD allowed, WARNING read as PASS|the tests above against each copy, and the unchanged source as a control|each fails ( 4, 4 and 19 checks ); the control passes. With the DTD allowed .NET still refuses the entity in an attribute and stops the bomb by its own limit, so the internal entity and the one in the content were added: with the DTD allowed they are read|
+|the menu in the real demo: version line, the six chapter menus in order, explain `before.xml` from the folder next to the program, cancel the dialog ( nothing written, menus enabled ), a broken file ( error line ), compare before and after ( the dialogs ask BEFORE and AFTER, three tests changed ), cancel the second dialog|test program with UI automation, the file dialogs filled through Win32|as expected; each report shown in under half a second|
+
+Not tested in chapter 6: a report written by the kit on an English Windows, other versions of the kit, a report of the kit for a packaged app ( MSIX ).
 
 Not tested: closing the program while Hello asks, a refused finger up to the end, the PIN instead of the finger, a computer without Hello. Chapter 3: 3b without the internet, a computer without the Windows SDK, another computer. **Update 08.12.26 ( R11 ):** revoked and expired ( also with a time stamp ) are now tested with 3d; not tested: the program killed while the CA is trusted, other Authenticode settings ( the cause above is an assumption ), a 32-bit process; Windows shut down while 3d runs. **Update 08.12.26 ( R12 ):** also not tested: logging off while 3d runs; in both cases the window probably cannot wait for the removal, so the CA would stay until the next start of 3d ( assumption ). Not tested either: closing the window while the question of Windows to trust the CA is still open ( measured: that question does not lock the window of the demo ); removing the CA left after 'No' through the menu ( 3d or Delete; only the code they call was tested, R11b ); a version that removes the CA despite 'No', to show that the test would notice. Chapter 4: a computer without the debugging tools, a dump while Windows Hello asks, very little free disk space, other processor types ( only x64 ). **Update 08.12.26 ( R12b ):** since 'TestAuthority' 0.1.2 the demo checks nothing after 'Yes' when it was closed while the question of Windows was open, and removes the trust at once; this is not yet tested with the finger. Chapter 4 not tested: the symbol server item clicked in the real demo ( only through the test program ), the symbol server without the internet or behind a proxy, a computer with WinDbg but without the Windows SDK, the package of WinDbg for another user only. **Update 08.12.26 ( R12c ):** the symbol server item is now tested in the real demo ( table above ). Also not tested: a slow connection, where the time limit of 5 minutes ( measured 86 to 162 s here with an empty cache ) stops `cdb` during a download, and what such a stop leaves in the cache; a symbol file placed into the cache by another program. **Update 09.12.26 ( R12d ):** a stop during a download is now tested with a limit of 20 s ( table above ); it left 4 files, more than the 2 found ( probably a file that was not finished, not checked ), and the next look was not tested on such a cache. Not tested: a stopped `cdb` whose output cannot be read ( only a report built by the test ), whether `cdb` asks twice for one file, deleting the cache through the menu while it cannot be counted ( only through the test program ). **Update 09.12.26 ( D5 ):** chapter 3 is now tested with the finger in three of the cases above ( table above ): closing the window while the question of Windows to trust the CA is open, removing the CA left after 'No' through Delete, and the 'No' case against 'Yes'. Still not tested: removing that CA by the next start of 3d through the menu ( only the code it calls, R11b ); closing while the question is open has no counter test ( there is no version without the case ). **Update 09.12.26 ( R12e ):** the failed reading is tested only on prepared readings, not with a real `cdb` ( it could not be produced ); the shorter time of 'cdb ran' only in the code ( the difference is too small to measure next to 20 s; a stop measured 20.1 s before and after ); 'Delete the symbol cache' on a cache that cannot be counted but can be deleted could not be produced ( with the access to a folder denied, deleting fails as well, measured ) and is checked only in the code, as is a cache that becomes uncountable while it is deleted. **Update 09.12.26 ( R12f ):** that `cdb` is still running after a stop and its process id is named is checked only in the code ( a `cdb` that survives the stop could not be produced; after a real stop at 20 s it was gone ).
 

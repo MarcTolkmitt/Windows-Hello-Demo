@@ -29,7 +29,7 @@ namespace WindowsHelloDemo
         /// created on: 01.12.26
         /// last edit: 09.12.26
         /// </summary>
-        Version version = new Version( "0.5.1" );
+        Version version = new Version( "0.5.2" );
 
         readonly WindowsHello hello = new WindowsHello( );
         readonly CancellationTokenSource closing = new CancellationTokenSource( );
@@ -55,7 +55,7 @@ namespace WindowsHelloDemo
             timer.Start( );
 
             Display( "Init ... ok" );
-            Display( $"Windows-Hello-Demo {version}, App {App.version}, WindowsHello {WindowsHello.version}, HelloSignIn {HelloSignIn.version}, SignatureCheck {SignatureCheck.version}, TestSigning {TestSigning.version}, TestAuthority {TestAuthority.version}, TestCatalog {TestCatalog.version}, DumpCheck {DumpCheck.version}, PerfShared {PerfShared.version}, PerfCheck {PerfCheck.version}" );
+            Display( $"Windows-Hello-Demo {version}, App {App.version}, WindowsHello {WindowsHello.version}, HelloSignIn {HelloSignIn.version}, SignatureCheck {SignatureCheck.version}, TestSigning {TestSigning.version}, TestAuthority {TestAuthority.version}, TestCatalog {TestCatalog.version}, DumpCheck {DumpCheck.version}, PerfShared {PerfShared.version}, PerfCheck {PerfCheck.version}, CertReport {CertReport.version}" );
             ( int leftRoots, int leftLeaves ) = TestAuthority.Leftovers( );
             if ( leftRoots + leftLeaves > 0 )
                 Display( $"Left over from chapter 3d: {leftRoots} test CA in CurrentUser\\Root, {leftLeaves} certificates; 3d or Delete removes them ( log: {TestAuthority.TrustLogFile} )." );
@@ -504,6 +504,62 @@ namespace WindowsHelloDemo
         }   // end: MenuRecord_Click
 
         /// <summary>
+        /// handler function -> chapter 6: a report of the App Certification Kit from the dialog, explained in words
+        /// </summary>
+        private async void MenuCertExplain_Click( object sender, RoutedEventArgs e )
+        {
+            string? file = ChooseReport( "Explain: choose a report of the App Certification Kit" );
+            if ( file == null )
+                return;
+            await Execute( async ( ) =>
+            {
+                CertReportContent report = await Task.Run( ( ) => CertReport.Read( file ) );
+                foreach ( string line in CertReport.Describe( report ) )
+                    Display( line );
+            } );
+
+        }   // end: MenuCertExplain_Click
+
+        /// <summary>
+        /// handler function -> chapter 6: two reports from the dialog, before and after a change, only the tests that changed
+        /// </summary>
+        private async void MenuCertCompare_Click( object sender, RoutedEventArgs e )
+        {
+            string? before = ChooseReport( "Compare: choose the report BEFORE the change" );
+            if ( before == null )
+                return;
+            string? after = ChooseReport( "Compare: choose the report AFTER the change" );
+            if ( after == null )
+                return;
+            await Execute( async ( ) =>
+            {
+                CertReportContent old = await Task.Run( ( ) => CertReport.Read( before ) );
+                CertReportContent now = await Task.Run( ( ) => CertReport.Read( after ) );
+                foreach ( string line in CertReport.DescribeChanges( old, now ) )
+                    Display( line );
+            } );
+
+        }   // end: MenuCertCompare_Click
+
+        /// <summary>
+        /// chapter 6: a report from the file dialog; it starts in the folder CertReports next to the program ( the two
+        /// reports of the measured runs ), if it is there; null when cancelled
+        /// </summary>
+        private string? ChooseReport( string title )
+        {
+            string examples = System.IO.Path.Combine( AppContext.BaseDirectory, "CertReports" );
+            Microsoft.Win32.OpenFileDialog dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = title,
+                Filter = "Reports of the App Certification Kit|*.xml|All files|*.*"
+            };
+            if ( System.IO.Directory.Exists( examples ) )
+                dialog.InitialDirectory = examples;
+            return ( dialog.ShowDialog( this ) == true ? dialog.FileName : null );
+
+        }   // end: string? ChooseReport
+
+        /// <summary>
         /// one place for all errors; disables the menus while an action is running
         /// </summary>
         private async Task Execute( Func<Task> helloCall)
@@ -513,6 +569,7 @@ namespace WindowsHelloDemo
             menuSignatures.IsEnabled = false;
             menuDebug.IsEnabled = false;
             menuPerformance.IsEnabled = false;
+            menuCertification.IsEnabled = false;
             try
             {
                 await helloCall( );
@@ -528,6 +585,7 @@ namespace WindowsHelloDemo
                 menuSignatures.IsEnabled = true;
                 menuDebug.IsEnabled = true;
                 menuPerformance.IsEnabled = true;
+                menuCertification.IsEnabled = true;
                 ShowState( );
             }
 
