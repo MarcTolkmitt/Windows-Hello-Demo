@@ -79,13 +79,16 @@ namespace WindowsHelloDemo
     /// an embedded signature that is intact but not valid stays the result, the valid catalog is named beside it ( signtool /a
     /// takes the catalog ); an embedded signature that does not match is ignored by WinVerifyTrust, the catalog is the result
     /// and the broken signature is named beside it.
+    /// Since 0.4.0 ( R12f ): the output of a tool that has ended is read through OutputAfterStop, the same way as cdb in
+    /// chapter 4 ( before, a failed reader threw and the display said "could not run" although the tool had run and had an
+    /// exit code ).
     /// created on: 02.12.26
-    /// last edit: 08.12.26
+    /// last edit: 09.12.26
     /// </summary>
     public static class SignatureCheck
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.3.4";
+        public static readonly string version = "0.4.0";
 
         // results of WinVerifyTrust
         const int TRUST_E_NOSIGNATURE = unchecked( ( int ) 0x800B0100 );
@@ -452,7 +455,8 @@ namespace WindowsHelloDemo
         }   // end: SignToolAnswer RunTool
 
         /// <summary>
-        /// runs a program whose signature was already checked: time limit, stop with children, check that it is gone
+        /// runs a program whose signature was already checked: time limit, stop with children, check that it is gone.
+        /// No caller in the demo; the test of the time limit calls it ( SignierTest, through reflection ).
         /// </summary>
         static SignToolAnswer RunChecked( string tool, IEnumerable<string> arguments, int limitSeconds, string success )
         {
@@ -496,18 +500,54 @@ namespace WindowsHelloDemo
                     : $"time limit of {limitSeconds} s reached, stop requested, still running ( pid {id} )" ) );
             }   // end: hangs: stop it with its children and wait until it is gone
             long milliseconds = watch.ElapsedMilliseconds;
-            if ( !Task.WaitAll( new[ ] { output, errors }, 5000 ) )
-                return ( new SignToolAnswer( true, process.ExitCode,
-                    $"exit code {process.ExitCode} after {milliseconds} ms, output not complete after 5 s ( another process holds it )" ) );
-            string[ ] lines = ( output.Result + "\n" + errors.Result )
-                .Split( '\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries );
+            return ( new SignToolAnswer( true, process.ExitCode, EndedText( process.ExitCode, milliseconds, output, errors, success, 5000 ) ) );
+
+        }   // end: SignToolAnswer RunCheckedIn
+
+        /// <summary>
+        /// The text for a tool that has ended: exit code, time and the line that says most ( "SignTool Error", the success
+        /// line, else the last line ). Waits at most ms for the output. Never throws ( since 0.4.0, R12f ): a reader that
+        /// is still reading gives "output not complete", a failed output "output could not be read"; a failed error output
+        /// alone only loses its lines.
+        /// </summary>
+        public static string EndedText( int exitCode, long milliseconds, Task<string> output, Task<string> errors, string success, int ms )
+        {
+            string start = $"exit code {exitCode} after {milliseconds} ms, ";
+            string? text = OutputAfterStop( output, errors, ms );
+            if ( !output.IsCompleted || !errors.IsCompleted )
+                return ( start + "output not complete after "
+                    + ( ms / 1000.0 ).ToString( "0.#", System.Globalization.CultureInfo.InvariantCulture ) + " s ( another process holds it )" );
+            if ( text == null )
+                return ( start + "output could not be read" );
+            if ( errors.Status == TaskStatus.RanToCompletion )
+                text += "\n" + errors.Result;
+            string[ ] lines = text.Split( '\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries );
             string line = lines.FirstOrDefault( l => l.StartsWith( "SignTool Error", StringComparison.OrdinalIgnoreCase ) )
                 ?? lines.FirstOrDefault( l => l.StartsWith( success, StringComparison.OrdinalIgnoreCase ) )
                 ?? lines.LastOrDefault( )
                 ?? "no output";
-            return ( new SignToolAnswer( true, process.ExitCode, $"exit code {process.ExitCode} after {milliseconds} ms, {line}" ) );
+            return ( start + line );
 
-        }   // end: SignToolAnswer RunCheckedIn
+        }   // end: string EndedText
+
+        /// <summary>
+        /// The output of a tool once both readers have ended, at most ms milliseconds of waiting; null when the output was
+        /// not read to its end ( still reading, failed or canceled ). A failed reading of the error output alone does not
+        /// count. Never throws ( since DumpCheck 0.3.1, R12e: Task.WaitAll throws when a reader failed; here since 0.4.0, R12f,
+        /// for chapter 3 and chapter 4 ).
+        /// </summary>
+        public static string? OutputAfterStop( Task<string> output, Task errors, int ms )
+        {
+            try
+            {
+                Task.WaitAll( new Task[ ] { output, errors }, ms );
+            }
+            catch ( AggregateException )
+            {   // a reader failed: decided below by the state of the output
+            }   // end: a reader failed
+            return ( output.Status == TaskStatus.RanToCompletion ? output.Result : null );
+
+        }   // end: string? OutputAfterStop
 
         // ---------------------------------------------     WinVerifyTrust
 

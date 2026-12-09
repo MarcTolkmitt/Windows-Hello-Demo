@@ -59,7 +59,7 @@ namespace WindowsHelloDemo
         /// <summary>true if cdb reached the time limit and was stopped</summary>
         public bool CdbStopped { get; init; }
 
-        /// <summary>false if the requests could not be counted ( cdb was stopped and its output could not be read )</summary>
+        /// <summary>false if the requests could not be counted ( the output of cdb could not be read, after a stop or at its end )</summary>
         public bool SymbolsCounted { get; init; } = true;
 
         /// <summary>codes of the requests that failed otherwise ( network, refused ); cdb goes on without these files</summary>
@@ -93,6 +93,9 @@ namespace WindowsHelloDemo
     /// Since 0.3.1 ( R12e ): a failed reading of the output of cdb no longer throws ( OutputAfterStop; before, after a stop
     /// the display said "cdb did not run" ), a failed error output alone no longer stops the counting; "cdb ran ... s" is
     /// measured from the start of cdb to its end or stop ( before: with the signature check and the wait for the output ).
+    /// Since 0.3.2 ( R12f, compared with chapter 3 ): the output is read through SignatureCheck.OutputAfterStop, one way for
+    /// both chapters; after a stop it waits up to 5 s until cdb is gone and else names its pid ( before: not checked ); the
+    /// display no longer says "cdb was stopped" when cdb ended by itself and only its output could not be read.
     /// No user interface, no message boxes.
     /// created on: 02.12.26
     /// last edit: 09.12.26
@@ -100,7 +103,7 @@ namespace WindowsHelloDemo
     public static class DumpCheck
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.3.1";
+        public static readonly string version = "0.3.2";
 
         /// <summary>package family of WinDbg ( MSIX of Microsoft )</summary>
         public const string WinDbgFamily = "Microsoft.WinDbg_8wekyb3d8bbwe";
@@ -354,7 +357,8 @@ namespace WindowsHelloDemo
                     + ( report.CdbStopped ? " and was stopped at the time limit" : "" ) + $"; cache {SymbolCache}: "
                     + $"{report.CacheBefore.files} files ( {report.CacheBefore.bytes / 1024.0 / 1024.0:F1} MB ) before, "
                     + $"{report.CacheAfter.files} files ( {report.CacheAfter.bytes / 1024.0 / 1024.0:F1} MB ) after, it stays; "
-                    + ( !report.SymbolsCounted ? "symbol requests: not counted, cdb was stopped and its output could not be read; "
+                    + ( !report.SymbolsCounted ? ( report.CdbStopped ? "symbol requests: not counted, cdb was stopped and its output could not be read; "
+                            : "symbol requests: not counted, the output of cdb could not be read; " )
                         : ( report.CdbStopped ? "symbol requests until the stop: " : "symbol requests: " )
                         + $"{report.SymbolsFound} found, {report.SymbolsMissing} not on the server, "
                         + ( report.SymbolErrors.Length == 0 ? "0 failed; "
@@ -471,25 +475,28 @@ namespace WindowsHelloDemo
                 start.ArgumentList.Add( argument );
             time.Start( );
             using Process process = Process.Start( start ) ?? throw new InvalidOperationException( "cdb did not start" );
+            int cdbId = process.Id;
             process.StandardInput.Close( );
             Task<string> output = process.StandardOutput.ReadToEndAsync( );
             Task<string> errors = process.StandardError.ReadToEndAsync( );
             if ( !process.WaitForExit( ( int ) limit.TotalMilliseconds ) )
             {   // hangs: stop it, but count what cdb asked the symbol server up to here ( R12d, C1 )
-                process.Kill( true );
+                process.Kill( true );   // does not throw for a process that has just ended ( measured 09.12.26, .NET 11 )
                 time.Stop( );
+                bool gone = process.WaitForExit( 5000 );   // as in chapter 3 ( R12f )
                 string shown = limit.TotalSeconds < 1 ? $"{limit.TotalMilliseconds:F0} ms" : $"{limit.TotalSeconds:F0} s";
-                string stoppedNote = $"{name}, time limit of {shown} reached, stopped";
+                string stoppedNote = $"{name}, time limit of {shown} reached, "
+                    + ( gone ? "stopped" : $"stop requested, still running ( pid {cdbId} )" );
                 if ( !symbolServer )
                     return ( 0, Array.Empty<string>( ), stoppedNote, name, Array.Empty<string>( ), true, noSymbols, true, true );
                 // the pipes close with the process; wait a little for the rest of the output
-                string? rest = OutputAfterStop( output, errors, 5000 );
+                string? rest = SignatureCheck.OutputAfterStop( output, errors, 5000 );
                 if ( rest == null )
                     return ( 0, Array.Empty<string>( ), stoppedNote + ", its output could not be read", name, Array.Empty<string>( ), true, noSymbols, true, false );
                 return ( 0, Array.Empty<string>( ), stoppedNote, name, Hosts( rest ), true, SymbolResults( rest ), true, true );
             }   // end: hangs: stop it
             time.Stop( );
-            string? text = OutputAfterStop( output, errors, 5000 );
+            string? text = SignatureCheck.OutputAfterStop( output, errors, 5000 );
             if ( text == null )
                 return ( 0, Array.Empty<string>( ), name + " ran, its output could not be read", name, Array.Empty<string>( ), true, noSymbols, false, !symbolServer );
             string[ ] hosts = symbolServer ? Hosts( text ) : Array.Empty<string>( );
@@ -521,24 +528,6 @@ namespace WindowsHelloDemo
             return ( threads.Count, lines, note, name, hosts, true, symbolResults, false, true );
 
         }   // end: LookWithCdb
-
-        /// <summary>
-        /// The output of cdb once both readers have ended, at most ms milliseconds of waiting; null when the output was not
-        /// read to its end ( still reading, failed or canceled ). A failed reading of the error output alone does not count.
-        /// Never throws ( since 0.3.1, R12e: Task.WaitAll throws when a reader failed, and the display said "cdb did not run" ).
-        /// </summary>
-        public static string? OutputAfterStop( Task<string> output, Task errors, int ms )
-        {
-            try
-            {
-                Task.WaitAll( new Task[ ] { output, errors }, ms );
-            }
-            catch ( AggregateException )
-            {   // a reader failed: decided below by the state of the output
-            }   // end: a reader failed
-            return ( output.Status == TaskStatus.RanToCompletion ? output.Result : null );
-
-        }   // end: string? OutputAfterStop
 
         /// <summary>
         /// the hosts named in the output of cdb, each once, sorted
