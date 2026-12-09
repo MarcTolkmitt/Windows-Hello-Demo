@@ -1,4 +1,5 @@
 <Solution>
-  <!-- file: Windows-Hello-Demo.slnx, version 0.1, created on: 01.12.26, last edit: 08.12.26 -->
+  <!-- file: Windows-Hello-Demo.slnx, version 0.2.0, created on: 01.12.26, last edit: 09.12.26 -->
   <Project Path="Windows-Hello-Demo.csproj" />
+  <Project Path="WprHelper/WprHelper.csproj" />
 </Solution>

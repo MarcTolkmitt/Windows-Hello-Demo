@@ -29,7 +29,7 @@ namespace WindowsHelloDemo
         /// created on: 01.12.26
         /// last edit: 09.12.26
         /// </summary>
-        Version version = new Version( "0.5.0" );
+        Version version = new Version( "0.5.1" );
 
         readonly WindowsHello hello = new WindowsHello( );
         readonly CancellationTokenSource closing = new CancellationTokenSource( );
@@ -55,7 +55,7 @@ namespace WindowsHelloDemo
             timer.Start( );
 
             Display( "Init ... ok" );
-            Display( $"Windows-Hello-Demo {version}, App {App.version}, WindowsHello {WindowsHello.version}, HelloSignIn {HelloSignIn.version}, SignatureCheck {SignatureCheck.version}, TestSigning {TestSigning.version}, TestAuthority {TestAuthority.version}, TestCatalog {TestCatalog.version}, DumpCheck {DumpCheck.version}" );
+            Display( $"Windows-Hello-Demo {version}, App {App.version}, WindowsHello {WindowsHello.version}, HelloSignIn {HelloSignIn.version}, SignatureCheck {SignatureCheck.version}, TestSigning {TestSigning.version}, TestAuthority {TestAuthority.version}, TestCatalog {TestCatalog.version}, DumpCheck {DumpCheck.version}, PerfShared {PerfShared.version}, PerfCheck {PerfCheck.version}" );
             ( int leftRoots, int leftLeaves ) = TestAuthority.Leftovers( );
             if ( leftRoots + leftLeaves > 0 )
                 Display( $"Left over from chapter 3d: {leftRoots} test CA in CurrentUser\\Root, {leftLeaves} certificates; 3d or Delete removes them ( log: {TestAuthority.TrustLogFile} )." );
@@ -483,6 +483,27 @@ namespace WindowsHelloDemo
         }   // end: MenuSymbolDelete_Click
 
         /// <summary>
+        /// handler function -> chapter 5: after the finger, WprHelper records only the events of this demo with administrator
+        /// rights ( Windows asks ), the demo sends them around a small work and shows what came back
+        /// </summary>
+        private async void MenuRecord_Click( object sender, RoutedEventArgs e )
+        {
+            await Execute( async ( ) =>
+            {
+                Display( "Chapter 5 records only the events of this demo for about a second. wpr needs administrator rights for that: first your finger, then Windows asks for WprHelper." );
+                if ( !await Ask( "Record the events of the demo with administrator rights ( wpr )?", 60 ) || closing.IsCancellationRequested )
+                {   // without the finger nothing gets administrator rights, nor when the window is closing
+                    Display( "Nothing recorded." );
+                    return;
+                }   // end: without the finger nothing gets administrator rights
+                PerfReport report = await PerfCheck.Run( async ( ) => ( await hello.Available( ) ).Text, closing.Token );
+                foreach ( string line in PerfCheck.Describe( report ) )
+                    Display( line );
+            } );
+
+        }   // end: MenuRecord_Click
+
+        /// <summary>
         /// one place for all errors; disables the menus while an action is running
         /// </summary>
         private async Task Execute( Func<Task> helloCall)
@@ -491,6 +512,7 @@ namespace WindowsHelloDemo
             menuSignIn.IsEnabled = false;
             menuSignatures.IsEnabled = false;
             menuDebug.IsEnabled = false;
+            menuPerformance.IsEnabled = false;
             try
             {
                 await helloCall( );
@@ -505,6 +527,7 @@ namespace WindowsHelloDemo
                 menuSignIn.IsEnabled = true;
                 menuSignatures.IsEnabled = true;
                 menuDebug.IsEnabled = true;
+                menuPerformance.IsEnabled = true;
                 ShowState( );
             }
 

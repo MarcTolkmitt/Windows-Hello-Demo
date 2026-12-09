@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- file: WprHelper.csproj, version 0.1
+       created on: 09.12.26
+       last edit: 09.12.26
+       chapter 5: the small program that the demo starts with administrator rights ( UAC ); no window. It compiles the
+       signature check and the shared part of the demo, the demo copies it next to itself ( Windows-Hello-Demo.csproj ). -->
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
+    <RootNamespace>WindowsHelloDemo</RootNamespace>
+    <AssemblyName>WprHelper</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- for SignedCms in SignatureCheck.cs, as in the demo -->
+    <UseWPF>true</UseWPF>
+    <Version>0.6.3</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\SignatureCheck.cs" Link="SignatureCheck.cs" />
+    <Compile Include="..\PerfShared.cs" Link="PerfShared.cs" />
+  </ItemGroup>
+
+</Project>

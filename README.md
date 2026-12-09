@@ -420,19 +420,76 @@ A dump that an earlier run left behind ( the program ended during the look ) is 
 
 **Update 09.12.26 ( R12f, chapters 3 and 4 compared ):** chapters 3 and 4 both start a tool of Microsoft with a time limit and read its output ( `signtool` and `makecat` in chapter 3, `cdb` in chapter 4 ), and both delete a folder of their own and count what they deleted. Since 'SignatureCheck' 0.4.0 chapter 3 reads the output of a tool that has ended the same way as chapter 4: before, a failed reading threw and the display said 'could not run' although the tool had run and had an exit code; now it says 'output could not be read'. Since 'DumpCheck' 0.3.2 chapter 4 waits up to 5 s after a stop until `cdb` is gone and else names its process id, as chapter 3 did already ( stopping a process that has just ended does not throw, measured with .NET 11 ). When `cdb` ended by itself and only its output could not be read, the report no longer says that it was stopped. Different on purpose: chapter 3 gives the time in milliseconds ( its tools run for a fraction of a second ), chapter 4 in seconds ( `cdb` may run for minutes ); chapter 3 deletes only the files in its folder and counts them, because it makes no subfolders, chapter 4 deletes the symbol cache with its subfolders and counts files and bytes.
 
+## 5. Performance ( wpr, wpaexporter )
+
+The menu '5: Performance (wpr, wpaexporter)', item 'Record the demo's own events', records for about a second only the events of this demo with the Windows Performance Recorder ( `wpr` ) and reads them back with `wpaexporter`, both from the Windows Performance Toolkit of the Windows SDK. The demo writes its events through its own `EventSource`; nothing of other programs is kept.
+
+```c#
+    [EventSource( Name = PerfShared.ProviderName )]
+    public sealed class DemoEvents : EventSource
+```
+
+`wpr` can record only with administrator rights ( measured: without them `-start` is refused ). The demo itself stays without rights. It asks for the finger first, then Windows asks ( UAC ) for a small program of its own, `WprHelper.exe`, which lies next to the demo and has no window.
+
+```c#
+                PerfReport report = await PerfCheck.Run( async ( ) => ( await hello.Available( ) ).Text, closing.Token );
+```
+
+The call from the menu. The work that is measured is small and real: the question whether Windows Hello is available. Around it the demo sends three events.
+
+```c#
+                using NamedPipeServerStream pipe = NamedPipeServerStreamAcl.Create( PerfShared.PipeName( id ), PipeDirection.InOut, 1,
+                    PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.FirstPipeInstance, 0, 0, PipeRules( ) );
+```
+
+```c#
+                    if ( !GetNamedPipeClientProcessId( pipe.SafePipeHandle, out uint client ) || client != ( uint ) process.Id )
+```
+
+The demo and `WprHelper` talk through a pipe that only this user and the Administrators may open. The only thing `WprHelper` gets from outside is the name of this pipe. The demo checks that the other end of the pipe is really the process it started.
+
+`WprHelper` with administrator rights:
+
+- starts `wpr` and `wpaexporter` only when their signatures are valid ( chapter 3 );
+- touches no recording of `wpr` that runs already ( another program, an earlier run ): it does not record then and says why;
+- writes profile, recording and table into a new folder under `Windows\Temp` that only Administrators and SYSTEM may use, and checks that folder after making it. The demo runs without rights and must not be able to change what is given to `wpr`;
+- records only the provider of the demo ( no kernel events ), waits up to 10 s for 'stop' from the demo, stops, lets `wpaexporter` write the table and sends back only the lines of the demo;
+- cancels the recording if it still runs and deletes the folder, also after an error.
+
+Time limits: `wpr` 30 s per call, `wpaexporter` 60 s, the demo waits 120 s for `WprHelper` ( the question of Windows is open during that time ).
+
+```c#
+                string? exportProfile = PerfShared.ExporterProfile( File.ReadAllText( catalog ), out string problem );
+```
+
+`wpaexporter` needs a profile that says which table to write. The demo takes `Catalog\TelemetryEvents.wpaProfile` of the toolkit and removes three things from a copy: the filter on the telemetry keyword ( with it the own events did not appear at all, measured ), the grouping and the sums ( with them the events were counted instead of listed ). If the number of places to change is not exactly 2, 2 and 42, as in the installed version 11.7.395, nothing is changed and the report says so: a different toolkit could mean something else.
+
+Measured on this computer ( four test runs with administrator rights ): `wpr` starts in about 100 ms and stops in 0.5 to 0.7 s; the recording is 384 to 640 KB; `wpaexporter` takes about 4 s; all in about 5 s. The table also holds 6 lines of Windows itself ( 9 in all ), which the demo leaves out.
+
+**Not chosen: the group 'Performance Log Users'.** Windows has a group whose members may record events without administrator rights ( `S-1-5-32-559`, empty on this computer ). Putting this user into it would spare the question of Windows. The demo does not do it and does not advise it:
+
+- every program of this user could then record events of other programs without any question;
+- it is a lasting change for the whole computer, not for one run;
+- whether `wpr` then really works without administrator rights was not measured.
+
+**Limits:** `WprHelper` is not signed, so Windows names an 'unknown publisher' when it asks. Security programs may look closely at an unsigned program with administrator rights that starts `wpr`; whether one did during the test runs is named in the table of tests below. Chapter 5 needs the Windows Performance Toolkit ( Windows SDK ); without it the report says so.
+
 ## Classes and requirements
 
 - 'WindowsHello' 0.1.2: asks Windows Hello, no user interface of its own, one question at a time.
 - 'HelloSignIn' 0.1.4: the three variants.
-- 'SignatureCheck' 0.4.0: checks signatures with WinVerifyTrust, from stored data only or online with revocation ( 3b, says per certificate what Windows reports ), also against one given catalog, names a second answer for the same file ( catalog and own signature ), runs the tools of the Windows SDK with a time limit; no user interface of its own.
+- 'SignatureCheck' 0.4.0: checks signatures with WinVerifyTrust, from stored data only or online with revocation ( 3b, says per certificate what Windows reports ), also against one given catalog, names a second answer for the same file ( catalog and own signature ), runs the tools of the Windows SDK with a time limit and reads their output after the end or a stop without throwing ( `OutputAfterStop`, used by chapters 3, 4 and 5 ); no user interface of its own.
 - 'TestSigning' 0.2.0: the test certificate of chapter 3c, signs a copy of the program, with a time stamp in 3e; no user interface of its own.
 - 'TestAuthority' 0.1.2: the test CA of chapter 3d, trusted for a moment and logged, its revocation list, the six copies; closed while Windows still asks to trust the CA, it checks nothing after 'Yes' and removes the trust at once; no user interface of its own.
 - 'TestCatalog' 0.3.1: the catalog of chapter 3f; no user interface of its own.
 - 'DumpCheck' 0.3.2: dump of this program from a snapshot, `cdb` ( WinDbg first, else the Windows SDK ) and ClrMD look into it, with the symbol server of Microsoft only on request, the dump is deleted, an old dump of an earlier run as well; deletes the symbol cache; no user interface of its own.
-- 'MainWindow' 0.5.0 and 'App' 0.1: the demo, one menu for every chapter. All versions are shown at the start; closing waits for 3d.
-- Package number 0.6.2 ( `Version` in the project file ). Every source file carries its own number in its head, also the XAML and project files.
+- 'PerfShared' 0.1: what the demo and `WprHelper` share in chapter 5: the `EventSource` of the demo, the profiles for `wpr` and `wpaexporter`, reading the table, the lines of the pipe.
+- 'PerfCheck' 0.1: chapter 5 on the side of the demo, without rights: pipe, start of `WprHelper` through UAC, the events around the work, the report; no user interface of its own.
+- 'WprHelper' 0.1 ( own program `WprHelper.exe`, folder `WprHelper`, copied next to the demo when it is built ): chapter 5 with administrator rights, no window.
+- 'MainWindow' 0.5.1 and 'App' 0.1: the demo, one menu for every chapter. All versions are shown at the start; closing waits for 3d.
+- Package number 0.6.3 ( `Version` in the project file ). Every source file carries its own number in its head, also the XAML and project files.
 - .NET 11, `net11.0-windows10.0.26100.0` ( release 11.0.0 ). The Windows part comes from the package `Microsoft.Windows.SDK.NET.Ref`, which the .NET SDK fetches by itself.
-- Chapters 3 and 4 need the Windows SDK ( `signtool`, `makecat`, `cdb` ); without it they say so. Chapter 4 takes `cdb` from WinDbg ( package of Microsoft ) instead, when it is installed.
+- Chapters 3, 4 and 5 need the Windows SDK ( `signtool`, `makecat`, `cdb`, and for chapter 5 the Windows Performance Toolkit with `wpr` and `wpaexporter` ); without it they say so. Chapter 4 takes `cdb` from WinDbg ( package of Microsoft ) instead, when it is installed.
 - Package `Microsoft.Diagnostics.Runtime` 4.2.751201 ( release, signed by Microsoft and nuget.org ). With .NET 11 it puts these libraries into the program folder ( 3.3 MB together with ClrMD, counted in the built folder ): Azure.Core, Azure.Identity, Microsoft.Bcl.AsyncInterfaces, Microsoft.Diagnostics.NETCore.Client, Microsoft.Identity.Client, Microsoft.Identity.Client.Extensions.Msal, Microsoft.IdentityModel.Abstractions, Microsoft.Security.AntiSSRF, System.ClientModel, System.Memory.Data. Only release versions are used.
 - License: Apache 2.0, file `LICENSE`.
 
