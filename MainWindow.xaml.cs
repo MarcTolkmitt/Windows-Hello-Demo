@@ -29,7 +29,7 @@ namespace WindowsHelloDemo
         /// created on: 01.12.26
         /// last edit: 09.12.26
         /// </summary>
-        Version version = new Version( "0.5.2" );
+        Version version = new Version( "0.5.3" );
 
         readonly WindowsHello hello = new WindowsHello( );
         readonly CancellationTokenSource closing = new CancellationTokenSource( );
@@ -55,7 +55,7 @@ namespace WindowsHelloDemo
             timer.Start( );
 
             Display( "Init ... ok" );
-            Display( $"Windows-Hello-Demo {version}, App {App.version}, WindowsHello {WindowsHello.version}, HelloSignIn {HelloSignIn.version}, SignatureCheck {SignatureCheck.version}, TestSigning {TestSigning.version}, TestAuthority {TestAuthority.version}, TestCatalog {TestCatalog.version}, DumpCheck {DumpCheck.version}, PerfShared {PerfShared.version}, PerfCheck {PerfCheck.version}, CertReport {CertReport.version}" );
+            Display( $"Windows-Hello-Demo {version}, App {App.version}, WindowsHello {WindowsHello.version}, HelloSignIn {HelloSignIn.version}, SignatureCheck {SignatureCheck.version}, TestSigning {TestSigning.version}, TestAuthority {TestAuthority.version}, TestCatalog {TestCatalog.version}, DumpCheck {DumpCheck.version}, PerfShared {PerfShared.version}, PerfCheck {PerfCheck.version}, CertReport {CertReport.version}, VerifierReport {VerifierReport.version}" );
             ( int leftRoots, int leftLeaves ) = TestAuthority.Leftovers( );
             if ( leftRoots + leftLeaves > 0 )
                 Display( $"Left over from chapter 3d: {leftRoots} test CA in CurrentUser\\Root, {leftLeaves} certificates; 3d or Delete removes them ( log: {TestAuthority.TrustLogFile} )." );
@@ -542,22 +542,64 @@ namespace WindowsHelloDemo
         }   // end: MenuCertCompare_Click
 
         /// <summary>
+        /// handler function -> chapter 7: for which programs the Application Verifier is switched on, the keys it left and
+        /// its logs; only reading
+        /// </summary>
+        private async void MenuVerifierSettings_Click( object sender, RoutedEventArgs e )
+        {
+            await Execute( async ( ) =>
+            {
+                VerifierSettings settings = await Task.Run( ( ) => VerifierReport.Settings( VerifierReport.ReadRegistry( ), VerifierReport.LogFolder( ) ) );
+                foreach ( string line in VerifierReport.DescribeSettings( settings ) )
+                    Display( line );
+            } );
+
+        }   // end: MenuVerifierSettings_Click
+
+        /// <summary>
+        /// handler function -> chapter 7: a log of the Application Verifier as XML from the dialog, explained in words
+        /// </summary>
+        private async void MenuVerifierExplain_Click( object sender, RoutedEventArgs e )
+        {
+            string? file = ChooseFile( "Explain: choose a log of the Application Verifier ( XML )", "VerifierLogs",
+                "Logs of the Application Verifier as XML|*.xml|All files|*.*" );
+            if ( file == null )
+                return;
+            await Execute( async ( ) =>
+            {
+                VerifierLogContent log = await Task.Run( ( ) => VerifierReport.ReadLog( file ) );
+                foreach ( string line in VerifierReport.DescribeLog( log ) )
+                    Display( line );
+            } );
+
+        }   // end: MenuVerifierExplain_Click
+
+        /// <summary>
         /// chapter 6: a report from the file dialog; it starts in the folder CertReports next to the program ( the two
         /// reports of the measured runs ), if it is there; null when cancelled
         /// </summary>
         private string? ChooseReport( string title )
         {
-            string examples = System.IO.Path.Combine( AppContext.BaseDirectory, "CertReports" );
+            return ( ChooseFile( title, "CertReports", "Reports of the App Certification Kit|*.xml|All files|*.*" ) );
+
+        }   // end: string? ChooseReport
+
+        /// <summary>
+        /// a file from the dialog; it starts in the folder of examples next to the program, if it is there; null when cancelled
+        /// </summary>
+        private string? ChooseFile( string title, string folder, string filter )
+        {
+            string examples = System.IO.Path.Combine( AppContext.BaseDirectory, folder );
             Microsoft.Win32.OpenFileDialog dialog = new Microsoft.Win32.OpenFileDialog
             {
                 Title = title,
-                Filter = "Reports of the App Certification Kit|*.xml|All files|*.*"
+                Filter = filter
             };
             if ( System.IO.Directory.Exists( examples ) )
                 dialog.InitialDirectory = examples;
             return ( dialog.ShowDialog( this ) == true ? dialog.FileName : null );
 
-        }   // end: string? ChooseReport
+        }   // end: string? ChooseFile
 
         /// <summary>
         /// one place for all errors; disables the menus while an action is running
@@ -570,6 +612,7 @@ namespace WindowsHelloDemo
             menuDebug.IsEnabled = false;
             menuPerformance.IsEnabled = false;
             menuCertification.IsEnabled = false;
+            menuVerifier.IsEnabled = false;
             try
             {
                 await helloCall( );
@@ -586,6 +629,7 @@ namespace WindowsHelloDemo
                 menuDebug.IsEnabled = true;
                 menuPerformance.IsEnabled = true;
                 menuCertification.IsEnabled = true;
+                menuVerifier.IsEnabled = true;
                 ShowState( );
             }
 

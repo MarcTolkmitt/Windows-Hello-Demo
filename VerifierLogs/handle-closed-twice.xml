@@ -1,0 +1,26 @@
+﻿<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<avrf:logfile xmlns:avrf="Application Verifier">
+	<avrf:logSession TimeStarted="2026-12-09 : 12:10:20" PID="18408" Version="2">
+		<avrf:logEntry Time="2026-12-09 : 12:10:21" LayerName="Handles" StopCode="0x300" Severity="Error">
+			<avrf:message>Invalid handle exception for current stack trace.</avrf:message>
+			<avrf:parameter1>c0000008 - Exception code.</avrf:parameter1>
+			<avrf:parameter2>aaaa77cfa0 - Exception record. Use .exr to display it.</avrf:parameter2>
+			<avrf:parameter3>aaaa77c7d0 - Context record. Use .cxr to display it.</avrf:parameter3>
+			<avrf:parameter4>0 - Not used.</avrf:parameter4>
+			<avrf:stackTrace>
+				<avrf:trace>vfbasics!+7ff98e3b4920 ( @ 0)</avrf:trace>
+				<avrf:trace>ntdll!RtlWow64GetCurrentMachine+ac6 ( @ 0)</avrf:trace>
+				<avrf:trace>ntdll!RtlWow64GetCurrentMachine+265 ( @ 0)</avrf:trace>
+				<avrf:trace>ntdll!RtlRaiseException+18d ( @ 0)</avrf:trace>
+				<avrf:trace>ntdll!KiRaiseUserExceptionDispatcher+3a ( @ 0)</avrf:trace>
+				<avrf:trace>vfbasics!+7ff98e3c839f ( @ 0)</avrf:trace>
+				<avrf:trace>KERNELBASE!CloseHandle+49 ( @ 0)</avrf:trace>
+				<avrf:trace>vfbasics!+7ff98e3c7e58 ( @ 0)</avrf:trace>
+				<avrf:trace>vfbasics!+7ff98e3c819d ( @ 0)</avrf:trace>
+				<avrf:trace>vfbasics!+7ff98e3c7e58 ( @ 0)</avrf:trace>
+				<avrf:trace>vfbasics!+7ff98e3c8168 ( @ 0)</avrf:trace>
+				<avrf:trace>????????+00007FF8DBC82133</avrf:trace>
+			</avrf:stackTrace>
+		</avrf:logEntry>
+	</avrf:logSession>
+</avrf:logfile>

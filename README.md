@@ -583,6 +583,54 @@ Pitfalls found with packages:
 
 **Limits ( MSIX ):** one package, one version of the kit, x64; no bundle, no ARM64, no store submission. The text of the log about test 88 says 'passed' while the test frame ends it as 'Fail' ( both in the log of the kit ); the report follows the frame.
 
+**The kit uses the Application Verifier ( chapter 7 ).** After the runs of this chapter `%USERPROFILE%\AppVerifierLogs` held 9 logs of the programs the kit had started ( `msiexec.exe` 7 times, the template, `dotnet.exe` ), none of them with a stop. The kit switched the verifier off again, but left the keys of these programs under `Image File Execution Options` without any value ( no effect ).
+
+## 7. Application Verifier ( appverif )
+
+The Application Verifier of the Windows SDK watches a program while it runs: handles, heaps, locks, memory and more ( 'layers' ). When the program does something wrong, it stops it ( a 'verifier stop' with a number, for example `0x300` ) and writes a log. It is switched on per program name in the registry, under `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options`: for every program of that name, for every user, until it is switched off. So the demo does not switch it on: the menu '7: Application Verifier (appverif)' only shows for which programs it is on, which logs there are, and explains a log.
+
+```
+appverif.exe -enable Handles Heaps -for VerifierProbe.exe
+cdb.exe -c "sxd ch;g;!avrf;k 12;q" VerifierProbe.exe doppelt
+appverif.exe -logtoxml "%USERPROFILE%\AppVerifierLogs\VerifierProbe.exe.2.dat" "<log>.xml"
+appverif.exe -delete settings -for VerifierProbe.exe
+```
+
+`appverif.exe` lies in `C:\Windows\System32` ( version 10.0.26100.7705 here ) and asks for the highest rights the user has; it was run with administrator rights. `VerifierProbe` is a small program kept outside of this repository, like the tests: it closes the same handle twice through P/Invoke ( `CloseHandle` ), on purpose, or once.
+
+|Run ( measured here, 09.12.2026 )|Result|
+|-|-|
+|the probe closes the handle twice, without the verifier|exit code 0; the second `CloseHandle` only returns false|
+|the same with the layers Handles and Heaps, under `cdb` with `sxd ch`|verifier stop `0x300`, 'Invalid handle exception for current stack trace', layer Handles; the log has this entry with the stack|
+|the same without a debugger|exit code `0xC0000421`, the same entry in the log|
+|the probe closes the handle once, with the verifier|exit code 0, a log without an entry|
+|the demo ( built from the commit of chapter 6 ) with Exceptions, Handles, Heaps, Locks, Memory and TLS, driven through chapter 6 by the test with UI automation|all 35 checks passed, the log has no stop|
+|the 9 logs the kit of chapter 6 left|each one session, no stop|
+
+Only the registry entries of the program name changed while the verifier was on ( compared with the whole key before and after ); Avira logged nothing about the runs. `VerifierLogs` next to the demo holds two of these logs as XML, unchanged: `handle-closed-twice.xml` ( the probe without a debugger ) and `demo-no-stop.xml` ( the demo ). They name no user and no computer, only times, a process id and addresses.
+
+```c#
+                if ( dlls.Length == 0 && ( flagValue < 0 || ( flagValue & VerifierFlag ) == 0 ) )
+```
+
+'Show the settings and logs' reads `Image File Execution Options` ( every user may read it ) and the folder `AppVerifierLogs`. A program counts as switched on when its key names `VerifierDlls` or its `GlobalFlag` has the bit `0x100`; the layers are the subkeys appverif writes ( `Handles-{…}` ). A key without a `GlobalFlag` must not count: in a first version of this line a missing value read as -1, which has every bit set, and 66 of the 93 keys on this computer would have shown as switched on ( a test copy with that mistake fails, appendix ).
+
+```c#
+            if ( root == null || root.Name != avrf + "logfile" )
+```
+
+'Explain a verifier log' reads a log that appverif turned into XML ( `-logtoxml` ); the binary logs ( `.dat` ) are not read. The root must be `logfile` in the namespace `Application Verifier`; as in chapter 6 a DTD is refused, at most 50 MB are read. Every stop is shown with its layer, number, the text of the verifier, the parameters and the first 12 lines of the stack; the demo explains only `0x300`, the stop it measured, and says so for any other number. A session without a stop is said to be one, with the measurement behind it: the probe gave an entry with its mistake and none without it.
+
+Pitfalls found:
+
+- `appverif -export log -for <program>` gives only the newest log of a program; `-logtoxml <log> <xml>` turns each one ( found in the help text inside `appverif.exe` );
+- under `cdb` without `sxd ch` the debugger stops at the first exception ( `c0000008` from `vfbasics` ), before the verifier does: `!avrf` then says 'No verifier stop active' and the log stays empty;
+- switching off ( `-delete settings` ) leaves the key of the program without values. On this computer 27 keys had no value: the 5 left here, 5 named like the installers the kit ran in chapter 6 ( so the kit probably switched the verifier on for the installers too, assumed from the names ), and 19 of another program. A key without value does not prove the verifier, so the demo only lists them. The two keys of this chapter were deleted afterwards; deleting one in the 64-bit view also removed it under `WOW6432Node`, the 32-bit view showed the same keys;
+- without a debugger a stop ends the program ( exit code `0xC0000421` ), so a program under the verifier can end where it did not before;
+- `cdb` took the symbol server of Microsoft ( chapter 4 ); a run took about 3 minutes.
+
+**Limits:** one computer, appverif 10.0.26100.7705, x64; only the stop `0x300` was produced; the demo does not switch anything and does not read the binary logs; a `GlobalFlag` stored as a number was not seen here ( appverif wrote text, `0x100` ), it is read as a number all the same.
+
 ## Classes and requirements
 
 - 'WindowsHello' 0.1.2: asks Windows Hello, no user interface of its own, one question at a time.
@@ -596,10 +644,11 @@ Pitfalls found with packages:
 - 'PerfCheck' 0.1.1: chapter 5 on the side of the demo, without rights: checks `WprHelper` ( one file, signature ), pipe, start of `WprHelper` through UAC, the events around the work, the report; no user interface of its own.
 - 'WprHelper' 0.1 ( own program `WprHelper.exe`, folder `WprHelper`, published as one single file next to the demo when it is built, project file 0.1.1 ): chapter 5 with administrator rights, no window.
 - 'CertReport' 0.1.2: chapter 6, reads a report of the App Certification Kit ( installer or package ), explains it by the numbers of the tests, counts like the kit without the optional tests and compares two reports; only reading, no rights; no user interface of its own.
-- 'MainWindow' 0.5.2 and 'App' 0.1: the demo, one menu for every chapter. All versions are shown at the start; closing waits for 3d.
-- Package number 0.6.7 ( `Version` in the project file ). Every source file carries its own number in its head, also the XAML and project files.
+- 'VerifierReport' 0.1: chapter 7, shows for which programs the Application Verifier is switched on, the keys without value and the logs, and explains a log as XML; only reading, no rights; no user interface of its own.
+- 'MainWindow' 0.5.3 and 'App' 0.1: the demo, one menu for every chapter. All versions are shown at the start; closing waits for 3d.
+- Package number 0.6.8 ( `Version` in the project file ). Every source file carries its own number in its head, also the XAML and project files.
 - .NET 11, `net11.0-windows10.0.26100.0` ( release 11.0.0 ). The Windows part comes from the package `Microsoft.Windows.SDK.NET.Ref`, which the .NET SDK fetches by itself.
-- Chapters 3, 4 and 5 need the Windows SDK ( `signtool`, `makecat`, `cdb`, and for chapter 5 the Windows Performance Toolkit with `wpr` and `wpaexporter` ); without it they say so. Chapter 6 needs only the report; the kit that writes it is part of the Windows SDK. Chapter 4 takes `cdb` from WinDbg ( package of Microsoft ) instead, when it is installed.
+- Chapters 3, 4 and 5 need the Windows SDK ( `signtool`, `makecat`, `cdb`, and for chapter 5 the Windows Performance Toolkit with `wpr` and `wpaexporter` ); without it they say so. Chapter 6 needs only the report; the kit that writes it is part of the Windows SDK. Chapter 7 reads the registry and the logs without the SDK; `appverif.exe`, which writes them, is part of it. Chapter 4 takes `cdb` from WinDbg ( package of Microsoft ) instead, when it is installed.
 - Package `Microsoft.Diagnostics.Runtime` 4.2.751201 ( release, signed by Microsoft and nuget.org ). With .NET 11 it puts these libraries into the program folder ( 3.3 MB together with ClrMD, counted in the built folder ): Azure.Core, Azure.Identity, Microsoft.Bcl.AsyncInterfaces, Microsoft.Diagnostics.NETCore.Client, Microsoft.Identity.Client, Microsoft.Identity.Client.Extensions.Msal, Microsoft.IdentityModel.Abstractions, Microsoft.Security.AntiSSRF, System.ClientModel, System.Memory.Data. Only release versions are used.
 - License: Apache 2.0, file `LICENSE`.
 
@@ -748,6 +797,23 @@ State 09.12.2026 ( chapter 6 ), same computer, without administrator rights, bui
 |the explanations: 'measured here' only for 88 and 92, a note for 46, nothing made up for the other 19 new tests|the same|as expected|
 |copies with one protection taken out must fail: tests matched by name instead of number, DTD allowed, WARNING read as PASS, optional tests counted|the tests above against each copy, and the unchanged source as a control|each fails ( 7, 4, 28 and 4 checks; the last one exactly in the cases of the package ); the control passes. With the DTD allowed .NET still refuses the entity in an attribute and stops the bomb by its own limit, so the internal entity and the one in the content were added: with the DTD allowed they are read|
 |the menu in the real demo: version line, the six chapter menus in order, explain `before.xml` from the folder next to the program, cancel the dialog ( nothing written, menus enabled ), a broken file ( error line ), compare before and after ( the dialogs ask BEFORE and AFTER, three tests changed ), cancel the second dialog, compare with a broken second file ( error line, menus enabled ), explain `package.xml` ( kind, optional tests, no note, publisher replaced ), compare `before.xml` with `package.xml` ( two kinds )|test program with UI automation, the file dialogs filled through Win32|as expected; each report shown in under half a second|
+
+State 09.12.2026 ( chapter 7 ), same computer, the tests without administrator rights, built from the commit that adds these lines into an empty folder; the DLL in the test folder compared by its hash.
+
+|What it checks and why|How|Result|
+|-|-|-|
+|the real log of the probe: one session, one stop `0x300`, layer Handles, Error, the text, 4 parameters, 12 lines of stack, explained with what was measured; the real log of the demo: one session, no stop, with the sentence on the counter test|test program on the logs in `VerifierLogs`|as expected|
+|all logs exported in this chapter: the 9 of the kit without a stop, the four runs of the probe with 0, 1, 1 and 0 stops|the same, on the logs kept in the journal|as expected|
+|the two logs in `VerifierLogs` are the exported ones byte for byte and contain nothing of the user or the computer; the same search finds the user in the log of `cdb`|the same|as expected|
+|switched on as measured ( `GlobalFlag` 0x100, `VerifierDlls`, `VerifierFlags`, layers Core, Handles, Heaps ); only the flag, only the libraries, the flag with the highest bit set: on; another bit, a flag that is no number, only a `Debugger` value, the global settings of the verifier: not on; keys without value listed, more than 40 shortened|the same, keys built by the test|as expected|
+|the real registry: as many keys as `reg.exe query` counts, switched on for no program, `dotnet.exe` and `msiexec.exe` without value, the two deleted keys of this chapter gone|the same, read without administrator rights|93 keys; as expected|
+|the folder of the logs: only names `<program>.<number>.dat`, newest first, one and two logs per program, a missing folder|the same, files made by the test|as expected|
+|refused with a clear message: a missing file, an empty one, a broken one, a DTD with an external entity and an entity bomb ( the content of `win.ini` appears nowhere ), a report of chapter 6, a root `logfile` without the namespace, a file over 50 MB; a stop without a readable number named, an unknown number shown with the text of the verifier, an explanation for no number but `0x300`, more than 12 lines of stack, a log without a session, two sessions|the same, logs made by the test|as expected|
+|copies with one protection taken out must fail: DTD allowed, `GlobalFlag` ignored, namespace not checked, an explanation for every number, a missing value read as -1|the tests above against each copy, and the unchanged source as a control|each fails ( 2, 1, 1, 2 and 3 checks; the last one also with the real registry: 66 programs 'switched on' ); the control passes|
+|the menu in the real demo: version line, the seven chapter menus in order, the settings ( registry read, keys without value, the folder of the logs ), explain `handle-closed-twice.xml` from the folder next to the program, cancel the dialog ( nothing written, menus enabled ), a broken file, `demo-no-stop.xml`, a report of chapter 6 ( error line naming the root and `-logtoxml` )|test program with UI automation, the file dialogs filled through Win32|as expected|
+|chapter 6 again, with the seventh menu in the order of the menus|the test program of chapter 6|as expected|
+
+Not tested in chapter 7: stops other than `0x300` and other layers stopping, a 32-bit program, `-logtoxml` without administrator rights, a `GlobalFlag` stored as a number, a computer without the Windows SDK, the demo under `cdb` with the verifier ( only without a debugger ), more than one computer.
 
 Not tested in chapter 6: a report written by the kit on an English Windows ( **Update 09.12.26:** its names now come from the language file of the kit, table above; the messages of such a report were not seen ), other versions of the kit, a report of the kit for a packaged app ( MSIX ) ( **Update 09.12.26:** measured with one package, above; not tested: bundles, ARM64, a package with more than one app ).
 

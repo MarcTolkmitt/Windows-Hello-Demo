@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- file: Windows-Hello-Demo.csproj, version 0.2.7 ( the package number is Version below )
+  <!-- file: Windows-Hello-Demo.csproj, version 0.2.8 ( the package number is Version below )
        created on: 01.12.26
        last edit: 09.12.26 -->
 
@@ -12,12 +12,17 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
-    <Version>0.6.7</Version>
+    <Version>0.6.8</Version>
   </PropertyGroup>
 
   <!-- chapter 6: the two reports of the measured runs, cleaned of personal data, next to the program for the file dialog -->
   <ItemGroup>
     <None Update="CertReports\*.xml" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- chapter 7: two logs of the Application Verifier turned into XML ( a stop and a run without one ), next to the program -->
+  <ItemGroup>
+    <None Update="VerifierLogs\*.xml" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
