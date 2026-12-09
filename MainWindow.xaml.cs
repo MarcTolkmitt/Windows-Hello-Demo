@@ -27,9 +27,9 @@ namespace WindowsHelloDemo
     {
         /// <summary>
         /// created on: 01.12.26
-        /// last edit: 08.12.26
+        /// last edit: 09.12.26
         /// </summary>
-        Version version = new Version( "0.4.4" );
+        Version version = new Version( "0.5.0" );
 
         readonly WindowsHello hello = new WindowsHello( );
         readonly CancellationTokenSource closing = new CancellationTokenSource( );
@@ -474,8 +474,10 @@ namespace WindowsHelloDemo
         {
             await Execute( async ( ) =>
             {
-                ( int files, long bytes, string note ) = await Task.Run( ( ) => DumpCheck.DeleteSymbolCache( ) );
-                Display( $"Symbol cache {DumpCheck.SymbolCache}: {files} files ( {bytes / 1024.0 / 1024.0:F1} MB ) deleted, {note}." );
+                ( int files, long bytes, bool counted, string note ) = await Task.Run( ( ) => DumpCheck.DeleteSymbolCache( ) );
+                Display( counted
+                    ? $"Symbol cache {DumpCheck.SymbolCache}: {files} files ( {bytes / 1024.0 / 1024.0:F1} MB ) deleted, {note}."
+                    : $"Symbol cache {DumpCheck.SymbolCache}: deleted files not counted, {note}." );
             } );
 
         }   // end: MenuSymbolDelete_Click

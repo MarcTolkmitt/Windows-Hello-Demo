@@ -50,11 +50,17 @@ namespace WindowsHelloDemo
         /// <summary>true if cdb was started ( false: not found, signature not valid, no dump )</summary>
         public bool CdbRan { get; init; }
 
-        /// <summary>symbol files found, in the cache or loaded ( SYMSRV RESULT 0x00000000; only with the symbol server )</summary>
+        /// <summary>requests for symbol files that found one, in the cache or loaded ( SYMSRV RESULT 0x00000000; only with the symbol server )</summary>
         public int SymbolsFound { get; init; }
 
-        /// <summary>symbol files that the server does not have ( SYMSRV RESULT 0x80190194, HTTP 404 )</summary>
+        /// <summary>requests for symbol files that the server does not have ( SYMSRV RESULT 0x80190194, HTTP 404 )</summary>
         public int SymbolsMissing { get; init; }
+
+        /// <summary>true if cdb reached the time limit and was stopped</summary>
+        public bool CdbStopped { get; init; }
+
+        /// <summary>false if the requests could not be counted ( cdb was stopped and its output could not be read )</summary>
+        public bool SymbolsCounted { get; init; } = true;
 
         /// <summary>codes of the requests that failed otherwise ( network, refused ); cdb goes on without these files</summary>
         public string[ ] SymbolErrors { get; init; } = Array.Empty<string>( );
@@ -81,14 +87,17 @@ namespace WindowsHelloDemo
     /// opens the dump are counted too ); the report counts the results of the symbol server ( found, not on the server,
     /// failed with code ) and says that the server redirects to storage of Microsoft that cdb does not name. CacheState
     /// never throws ( a locked or vanishing cache gives 0, 0 and a note ), so Run never throws again. "cdb ran" only if cdb ran.
+    /// Since 0.3.0 ( R12d ): stopped at the time limit, the requests are still counted from the output up to the stop, and the
+    /// display says so ( before: "0 found" after files were loaded ); DeleteSymbolCache says when it cannot count the files
+    /// ( before: "0 files left" for a cache it could not read ); the display counts "symbol requests", not files.
     /// No user interface, no message boxes.
     /// created on: 02.12.26
-    /// last edit: 08.12.26
+    /// last edit: 09.12.26
     /// </summary>
     public static class DumpCheck
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.2.2";
+        public static readonly string version = "0.3.0";
 
         /// <summary>package family of WinDbg ( MSIX of Microsoft )</summary>
         public const string WinDbgFamily = "Microsoft.WinDbg_8wekyb3d8bbwe";
@@ -201,22 +210,28 @@ namespace WindowsHelloDemo
         }   // end: CacheState
 
         /// <summary>
-        /// Removes the symbol cache with everything in it. Never throws.
+        /// Removes the symbol cache with everything in it. Never throws. If the cache cannot be read before or after, the files
+        /// are not counted ( counted false, files and bytes 0 ) and the note says why.
         /// </summary>
-        /// <returns>files and bytes removed, and a note</returns>
-        public static ( int files, long bytes, string note ) DeleteSymbolCache( )
+        /// <returns>files and bytes removed, whether they could be counted, and a note</returns>
+        public static ( int files, long bytes, bool counted, string note ) DeleteSymbolCache( )
         {
-            ( int files, long bytes ) before = CacheState( );
+            ( int files, long bytes ) before = CacheState( out string? beforeProblem );
             try
             {
                 if ( Directory.Exists( SymbolCache ) )
                     Directory.Delete( SymbolCache, true );
-                return ( before.files, before.bytes, Directory.Exists( SymbolCache ) ? "the folder is still there" : "no cache left" );
+                string state = Directory.Exists( SymbolCache ) ? "the folder is still there" : "no cache left";
+                if ( beforeProblem != null )
+                    return ( 0, 0, false, $"{state}, the files before were not counted ( {beforeProblem} )" );
+                return ( before.files, before.bytes, true, state );
             }
             catch ( Exception error ) when ( error is IOException || error is UnauthorizedAccessException )
             {   // e.g. a file in use: say what is left
-                ( int files, long bytes ) left = CacheState( );
-                return ( before.files - left.files, before.bytes - left.bytes, $"{left.files} files left: {error.Message}" );
+                ( int files, long bytes ) left = CacheState( out string? leftProblem );
+                if ( beforeProblem != null || leftProblem != null )
+                    return ( 0, 0, false, $"files left cannot be counted ( {leftProblem ?? beforeProblem} ): {error.Message}" );
+                return ( before.files - left.files, before.bytes - left.bytes, true, $"{left.files} files left: {error.Message}" );
             }   // end: e.g. a file in use
 
         }   // end: DeleteSymbolCache
@@ -231,6 +246,8 @@ namespace WindowsHelloDemo
             string cdbName = "";
             string[ ] hosts = Array.Empty<string>( );
             bool cdbRan = false;
+            bool cdbStopped = false;
+            bool symbolsCounted = true;
             ( int found, int missing, string[ ] errors ) symbols = ( 0, 0, Array.Empty<string>( ) );
             List<string> notes = new List<string>( );
             ( int files, long bytes ) cacheBefore = CacheState( out string? cacheProblem );
@@ -271,7 +288,7 @@ namespace WindowsHelloDemo
                     written = true;
                     size = new FileInfo( dump ).Length;
                     cdbTime.Start( );
-                    ( cdbThreads, cdbLines, string cdbNote, cdbName, hosts, cdbRan, symbols ) = LookWithCdb( dump, cdbLimit, writer, symbolServer );
+                    ( cdbThreads, cdbLines, string cdbNote, cdbName, hosts, cdbRan, symbols, cdbStopped, symbolsCounted ) = LookWithCdb( dump, cdbLimit, writer, symbolServer );
                     cdbTime.Stop( );
                     notes.Add( "cdb: " + cdbNote );
                     ( managedLines, clrSeesWriter, string clrNote ) = LookWithClrMD( dump, writer );
@@ -311,7 +328,9 @@ namespace WindowsHelloDemo
                 CdbRan = cdbRan,
                 SymbolsFound = symbols.found,
                 SymbolsMissing = symbols.missing,
-                SymbolErrors = symbols.errors
+                SymbolErrors = symbols.errors,
+                CdbStopped = cdbStopped,
+                SymbolsCounted = symbolsCounted
             } );
 
         }   // end: DumpReport Run
@@ -330,12 +349,15 @@ namespace WindowsHelloDemo
             if ( !report.CdbRan )
                 yield return ( "cdb did not run ( see above ): nothing was asked from the symbol server or the internet." );
             else if ( report.SymbolServer )
-                yield return ( $"Symbol server {SymbolServerUrl}: cdb ran {report.CdbTime.TotalSeconds:F1} s; cache {SymbolCache}: "
+                yield return ( $"Symbol server {SymbolServerUrl}: cdb ran {report.CdbTime.TotalSeconds:F1} s"
+                    + ( report.CdbStopped ? " and was stopped at the time limit" : "" ) + $"; cache {SymbolCache}: "
                     + $"{report.CacheBefore.files} files ( {report.CacheBefore.bytes / 1024.0 / 1024.0:F1} MB ) before, "
                     + $"{report.CacheAfter.files} files ( {report.CacheAfter.bytes / 1024.0 / 1024.0:F1} MB ) after, it stays; "
-                    + $"symbol files: {report.SymbolsFound} found, {report.SymbolsMissing} not on the server, "
-                    + ( report.SymbolErrors.Length == 0 ? "0 failed; "
-                        : $"{report.SymbolErrors.Length} failed ( {string.Join( ", ", report.SymbolErrors )} ), cdb went on without them; " )
+                    + ( !report.SymbolsCounted ? "symbol requests: not counted, cdb was stopped and its output could not be read; "
+                        : ( report.CdbStopped ? "symbol requests until the stop: " : "symbol requests: " )
+                        + $"{report.SymbolsFound} found, {report.SymbolsMissing} not on the server, "
+                        + ( report.SymbolErrors.Length == 0 ? "0 failed; "
+                            : $"{report.SymbolErrors.Length} failed ( {string.Join( ", ", report.SymbolErrors )} ), cdb went on without them; " ) )
                     + $"hosts named by cdb: {( report.Hosts.Length > 0 ? string.Join( ", ", report.Hosts ) : "none" )}, "
                     + "the server redirects the downloads to storage of Microsoft ( Azure ) that cdb does not name. "
                     + "The symbol files are not signed: they are trusted only through the TLS connection and the GUID and age that the signed program file names." );
@@ -408,18 +430,18 @@ namespace WindowsHelloDemo
         /// and the result of every request to the symbol server, also of those while the dump is opened.
         /// </summary>
         static ( int threads, string[ ] lines, string note, string name, string[ ] hosts, bool ran,
-            ( int found, int missing, string[ ] errors ) symbols ) LookWithCdb( string dump, TimeSpan limit, uint writer, bool symbolServer )
+            ( int found, int missing, string[ ] errors ) symbols, bool stopped, bool counted ) LookWithCdb( string dump, TimeSpan limit, uint writer, bool symbolServer )
         {
             ( int, int, string[ ] ) noSymbols = ( 0, 0, Array.Empty<string>( ) );
             ( string name, string path )? choice = CdbChoice( CdbCandidates( ) );
             if ( choice == null )
-                return ( 0, Array.Empty<string>( ), "not found: neither WinDbg nor the debugging tools of the Windows SDK", "", Array.Empty<string>( ), false, noSymbols );
+                return ( 0, Array.Empty<string>( ), "not found: neither WinDbg nor the debugging tools of the Windows SDK", "", Array.Empty<string>( ), false, noSymbols, false, true );
             string cdb = choice.Value.path;
             FileVersionInfo file = FileVersionInfo.GetVersionInfo( cdb );
             string name = $"{choice.Value.name} {file.FileMajorPart}.{file.FileMinorPart}.{file.FileBuildPart}.{file.FilePrivatePart}";
             SignatureResult own = SignatureCheck.Check( cdb );
             if ( !own.Valid )
-                return ( 0, Array.Empty<string>( ), $"{name} not started, its own signature is not valid: " + own.Text, name, Array.Empty<string>( ), false, noSymbols );
+                return ( 0, Array.Empty<string>( ), $"{name} not started, its own signature is not valid: " + own.Text, name, Array.Empty<string>( ), false, noSymbols, false, true );
 
             // program files only from installed folders, symbols from the folder of this program and, on request, the symbol server
             string images = string.Join( ";", Environment.SystemDirectory,
@@ -450,16 +472,19 @@ namespace WindowsHelloDemo
             Task<string> output = process.StandardOutput.ReadToEndAsync( );
             Task<string> errors = process.StandardError.ReadToEndAsync( );
             if ( !process.WaitForExit( ( int ) limit.TotalMilliseconds ) )
-            {   // hangs: stop it
+            {   // hangs: stop it, but count what cdb asked the symbol server up to here ( R12d, C1 )
                 process.Kill( true );
                 string shown = limit.TotalSeconds < 1 ? $"{limit.TotalMilliseconds:F0} ms" : $"{limit.TotalSeconds:F0} s";
-                return ( 0, Array.Empty<string>( ), $"{name}, time limit of {shown} reached, stopped", name, Array.Empty<string>( ), true, noSymbols );
+                string stoppedNote = $"{name}, time limit of {shown} reached, stopped";
+                if ( !symbolServer )
+                    return ( 0, Array.Empty<string>( ), stoppedNote, name, Array.Empty<string>( ), true, noSymbols, true, true );
+                // the pipes close with the process; wait a little for the rest of the output
+                if ( !Task.WaitAll( new Task[ ] { output, errors }, 5000 ) || output.IsFaulted )
+                    return ( 0, Array.Empty<string>( ), stoppedNote + ", its output could not be read", name, Array.Empty<string>( ), true, noSymbols, true, false );
+                return ( 0, Array.Empty<string>( ), stoppedNote, name, Hosts( output.Result ), true, SymbolResults( output.Result ), true, true );
             }   // end: hangs: stop it
             Task.WaitAll( output, errors );
-            string[ ] hosts = symbolServer
-                ? Regex.Matches( output.Result, @"https?://([A-Za-z0-9.\-]+)" ).Select( m => m.Groups[ 1 ].Value.ToLowerInvariant( ) )
-                    .Distinct( ).OrderBy( h => h, StringComparer.Ordinal ).ToArray( )
-                : Array.Empty<string>( );
+            string[ ] hosts = symbolServer ? Hosts( output.Result ) : Array.Empty<string>( );
             ( int found, int missing, string[ ] errors ) symbolResults = symbolServer ? SymbolResults( output.Result ) : noSymbols;
 
             // split into threads: a thread starts with a line like "   3  Id: 1a2c.3b4 Suspend: ...", 3b4 = OS thread
@@ -485,9 +510,19 @@ namespace WindowsHelloDemo
             string note = frames != null
                 ? $"{name}, exit code {process.ExitCode}, {threads.Count} threads"
                 : $"{name}, exit code {process.ExitCode}, {threads.Count} threads, the writing thread was not found";
-            return ( threads.Count, lines, note, name, hosts, true, symbolResults );
+            return ( threads.Count, lines, note, name, hosts, true, symbolResults, false, true );
 
         }   // end: LookWithCdb
+
+        /// <summary>
+        /// the hosts named in the output of cdb, each once, sorted
+        /// </summary>
+        static string[ ] Hosts( string output )
+        {
+            return ( Regex.Matches( output, @"https?://([A-Za-z0-9.\-]+)" ).Select( m => m.Groups[ 1 ].Value.ToLowerInvariant( ) )
+                .Distinct( ).OrderBy( h => h, StringComparer.Ordinal ).ToArray( ) );
+
+        }   // end: string[] Hosts
 
         /// <summary>
         /// Counts the results of the symbol server in the noisy output of cdb: every request ends with a line
