@@ -42,7 +42,8 @@ namespace WindowsHelloDemo
     /// loaded by the system loader. The file is loaded as data only ( LoadLibraryEx with LOAD_LIBRARY_AS_DATAFILE and
     /// LOAD_LIBRARY_AS_IMAGE_RESOURCE ): no code of it runs.
     /// Whether Windows itself accepts a manifest is asked with CreateActCtx, the function the loader uses for it: it reads
-    /// the manifest from the file and resolves what it needs, without starting anything and without rights.
+    /// the manifest from the file and resolves what it needs on this computer ( a "no" can also mean that something it asks
+    /// for is missing here ), without starting anything and without rights. Meant for 64-bit programs, like the demo itself.
     /// Measured before ( 10.12.26, LAPTOP25, mt 10.0.26100.7705, journal Kapitel 9 ): mt does not give out the bytes as
     /// stored, it writes them anew ( UTF-8 with BOM, empty elements written out ); a .NET program without a manifest of
     /// its own carries the one of the SDK ( name MyApplication.app, asInvoker ); kernel32.dll has none ( mt: exit 31 ).
@@ -54,7 +55,7 @@ namespace WindowsHelloDemo
     public static class ManifestReader
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.1.1";
+        public static readonly string version = "0.1.2";
 
         /// <summary>the resource type of a manifest</summary>
         const int RtManifest = 24;
@@ -295,9 +296,9 @@ namespace WindowsHelloDemo
             {   // each manifest
                 text.Add( $"  resource {manifest.Name} ( {Purpose( manifest.Name )} ), {manifest.Bytes.Length:N0} bytes:" );
                 if ( manifest.Accepted == true )
-                    text.Add( "    Windows accepts this manifest ( CreateActCtx, as the loader does ): yes." );
+                    text.Add( "    Windows on this computer accepts this manifest ( CreateActCtx, as the loader does ): yes." );
                 else if ( manifest.Accepted == false )
-                    text.Add( $"    Windows accepts this manifest ( CreateActCtx, as the loader does ): no ( {manifest.WindowsReason} )." );
+                    text.Add( $"    Windows on this computer accepts this manifest ( CreateActCtx, as the loader does ): no ( {manifest.WindowsReason} )." );
                 string xml = Text( manifest.Bytes );
                 List<string> prefixes = Prefixes( xml );
                 XElement root;
