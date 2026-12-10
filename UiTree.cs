@@ -32,10 +32,13 @@ namespace WindowsHelloDemo
     /// tell the user: an element that can be used but has no name, an automation id used twice, a menu item without an
     /// access key. RecordFocus records for a while where the keyboard focus goes inside one program, one line per change as
     /// it arrives; events of other programs are only counted, not named.
-    /// Measured ( 10.12.26, LAPTOP25, journal Kapitel 10, FokusProbe ): inside its own process UI automation delivers every
-    /// focus event twice to every handler ( the same element, thread and data, 0 to 2 ms apart; whether UI automation or WPF
-    /// moved the focus, with one or two handlers, with or without a handler in another process ); another process gets it
-    /// once. Why, was not examined. RecordFocus therefore leaves out an event for the element that already has the focus.
+    /// Measured ( 10.12.26, LAPTOP25, journal Kapitel 10, FokusProbe ): in the process of the demo UI automation delivers
+    /// every focus event twice to every handler ( the same element, thread and data, 0 to 2 ms apart; whether UI automation
+    /// or WPF moved the focus, with one or two handlers ), also the events of another program; a handler in another process
+    /// got them once, also with a window of its own. Why, was not examined. When the focus comes back from another window,
+    /// WPF first names the element that had the focus before, then the new one, and the second delivery repeats both
+    /// ( C, A, C, A ); when the active window changes, one more event arrives about 10 ms later through the bridge of the
+    /// old MSAA events ( object id -4 ). RecordFocus therefore leaves out an element that arrived less than 50 ms before.
     /// WPF names the access key of a top menu "Alt+F", of an item in a submenu only "F".
     /// Read and RecordFocus must not run on the thread of the window they look at: UI automation asks that window for
     /// every property, and its thread would wait for itself.
@@ -45,13 +48,19 @@ namespace WindowsHelloDemo
     public static class UiTree
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.1.1";
+        public static readonly string version = "0.1.2";
 
         /// <summary>names are cut after this many characters ( the text of the window grows while it is read )</summary>
         public const int MaxName = 40;
 
         /// <summary>the reading stops after this many elements</summary>
         public const int MaxNodes = 2000;
+
+        /// <summary>
+        /// the same element arriving again within this many ms is a second delivery, not a change ( measured: 0 to 2 ms for
+        /// the second delivery, about 10 ms for the event through the MSAA bridge; a real change away and back takes longer )
+        /// </summary>
+        public const int Repeat = 50;
 
         /// <summary>control types a user works with; such an element needs a name</summary>
         static readonly HashSet<string> usable = new HashSet<string>( StringComparer.Ordinal )
@@ -182,8 +191,8 @@ namespace WindowsHelloDemo
 
         /// <summary>
         /// records where the keyboard focus goes for the given time ( or until stop ), one line per change inside the
-        /// program with the process id; an event for the element that already has the focus is counted, but not shown
-        /// ( a second delivery, see above ); events of other programs are only counted
+        /// program with the process id; an event for an element that arrived less than Repeat ms before is counted, but not
+        /// shown ( a second delivery, see above ); events of other programs are only counted
         /// </summary>
         public static async Task<List<string>> RecordFocus( int processId, TimeSpan time, CancellationToken stop )
         {
@@ -191,7 +200,7 @@ namespace WindowsHelloDemo
             object gate = new object( );
             int others = 0;
             int events = 0;
-            int[]? focused = null;  // runtime id of the element that has the focus in this program, null after another program
+            Dictionary<string, long> seen = new Dictionary<string, long>( );   // runtime id -> time it last arrived, in ms
             Stopwatch watch = Stopwatch.StartNew( );
             AutomationFocusChangedEventHandler handler = ( sender, e ) =>
             {
@@ -200,23 +209,20 @@ namespace WindowsHelloDemo
                     if ( sender is not AutomationElement element )
                         return;
                     if ( element.Current.ProcessId != processId )
-                    {   // another program: only counted, and the focus has left this program
-                        lock ( gate )
-                        {
-                            others++;
-                            focused = null;
-                        }
+                    {   // another program: only counted
+                        Interlocked.Increment( ref others );
                         return;
                     }   // end: another program
-                    int[] id = element.GetRuntimeId( );
+                    string id = string.Join( ".", element.GetRuntimeId( ) );
                     string line = $"{watch.Elapsed.TotalSeconds,5:F1} s  {Line( Node( element, 0 ) )}";
                     lock ( gate )
                     {   // one line per change
                         events++;
-                        if ( focused != null && focused.SequenceEqual( id ) )
-                            return;
-                        focused = id;
-                        lines.Add( line );
+                        long now = watch.ElapsedMilliseconds;
+                        bool again = seen.TryGetValue( id, out long before ) && now - before < Repeat;
+                        seen[ id ] = now;
+                        if ( !again )
+                            lines.Add( line );
                     }   // end: one line per change
                 }
                 catch ( ElementNotAvailableException )
@@ -248,7 +254,7 @@ namespace WindowsHelloDemo
                 elsewhere = others;
             }   // end: copy under the lock
             string how = received == count ? ""
-                : received == 2 * count ? $" ( {received} events: in its own process each arrives twice )"
+                : received == 2 * count ? $" ( {received} events: each arrived twice )"
                 : $" ( {received} events )";
             words.Add( $"Result: {count} focus change{( count == 1 ? "" : "s" )} in this program{how} in {recorded.TotalSeconds:F0} s, {elsewhere} in other programs ( not named )." );
             return ( words );
