@@ -727,25 +727,37 @@ The number after `#` says what the manifest is for: 1 for a program, 2 for a DLL
 |`kernel32.dll`|no manifest|
 |`adal.dll`|a manifest `#2` for a DLL|
 
-`changepk.exe` is a finding: its manifest writes `<asmv3:application>` without declaring `asmv3`. Strict XML readers refuse that, `mt` too ( exit 31, 'Windows konnte die angeforderten XML-Daten nicht analysieren', on this German Windows ), and the first version of the demo did the same. Windows itself starts the program. So the demo reads such a manifest a second time with the missing prefixes given and says so in a line `note:`.
+`changepk.exe` is a finding: its manifest writes `<asmv3:application>` without declaring `asmv3`. Strict XML readers refuse that, `mt` too ( exit 31, 'Windows konnte die angeforderten XML-Daten nicht analysieren', on this German Windows ), and the first version of the demo did the same. Windows itself accepts it ( see below ). So the demo reads such a manifest a second time with the missing prefixes given and says so in a line `note:`.
 
 ```c#
-                catch ( XmlException strict ) when ( strict.Message.Contains( "undeclared prefix" ) )
+                catch ( XmlException ) when ( prefixes.Count > 0 )
 ```
 
-`mt` does not give out the bytes as they are stored: it writes the XML anew ( UTF-8 with a byte order mark and its own XML declaration, empty elements written out, the comment before the root element left out, the one inside kept; the manifest of the demo has 1,858 bytes in the file and 1,112 from `mt` ). The test therefore compares the content, not the bytes: names, attributes and text of every element must be the same.
+The second reading starts whenever the strict one fails and the text uses prefixes it does not declare; it does not look at the message of the error, which may come in the language of the computer.
 
-A DTD is refused, as in chapters 6 to 8: a manifest could otherwise hide its execution level in an entity. A value the demo does not know ( a Windows version by an unknown GUID, an unknown level, an unknown DPI value ) is named as unknown, not counted as good; settings it does not explain ( `gdiScaling`, `longPathAware` … ) are listed as they are.
+**Does Windows accept it?** Whether Windows itself takes a manifest is asked with `CreateActCtx`, the function the loader uses for it: it builds the activation context from that resource of the file, without starting anything and without rights. The demo shows its answer as the first line of every manifest.
+
+```c#
+            IntPtr handle = CreateActCtxW( ref context );
+            if ( handle == new IntPtr( -1 ) )
+```
+
+`CreateActCtx` gives back an invalid handle when Windows refuses the manifest; the reason comes from Windows, in its language. Measured here: every file in the table above is accepted, `changepk.exe` too. A copy of the demo with a broken manifest is refused, and so is a copy whose execution level is the unknown word `asInvokeX` ( '… da die Side-by-Side-Konfiguration ungültig ist', on this German Windows ): an unknown level is no harmless typo, Windows does not start such a program.
+
+`mt` does not give out the bytes as they are stored: it writes the XML anew ( UTF-8 with a byte order mark and its own XML declaration, empty elements written out, the comment before the root element left out, the one inside kept; the manifest of the demo has 1,898 bytes in the file and 1,136 from `mt` ). The test therefore compares the content, not the bytes: names, attributes and text of every element must be the same. The demo reads the text as UTF-8 or UTF-16 by its byte order mark, without one by its first character as the XML standard says ( appendix F ); another encoding named in the XML declaration is not taken into account.
+
+A DTD is refused, as in chapters 6 to 8: a manifest could otherwise hide its execution level in an entity. A value the demo does not know ( a Windows version by an unknown GUID, an unknown level, an unknown DPI value ) is named as unknown, not counted as good; settings it does not explain ( `gdiScaling`, `longPathAware` … ) are only listed.
 
 **Other tools of this kind ( rc, mc, midl, cppwinrt ).** They translate sources for C and C++ programs and are explained only: `rc.exe` compiles a resource script ( `.rc`: icons, version, dialogs, and the manifest as resource 24 ) into a `.res` file the linker puts into the program; `mc.exe` compiles the messages of an event log ( `.mc` ) into a resource and a header; `midl.exe` compiles interface descriptions ( `.idl` ) for COM and Windows Runtime; `cppwinrt.exe` writes the C++ headers for Windows Runtime from `.winmd` files. A .NET program needs none of them: the .NET SDK embeds the manifest itself ( `<ApplicationManifest>` in the project file ).
 
 Pitfalls found:
 
 - a .NET program without a manifest of its own still has one ( `MyApplication.app` ), so 'no manifest' and 'the default manifest' are two different answers;
-- `mt` refuses some manifests of Windows itself ( `changepk.exe` ), so its exit code says nothing about whether Windows starts the program;
+- `mt` refuses some manifests of Windows itself ( `changepk.exe` ), so its exit code says nothing about whether Windows accepts the manifest; `CreateActCtx` does;
+- an unknown execution level is no harmless typo: Windows refuses the whole manifest;
 - the message for a file that is no program comes in the language of Windows ( '%1 ist keine zulässige Win32-Anwendung' ).
 
-**Limits:** one computer, `mt` 10.0.26100, x64; manifests were only written into copies made by the test ( never into the demo or a file of Windows ); how Windows itself treats a manifest ( which settings it really takes, side-by-side assemblies ) is not checked, only what the manifest says.
+**Limits:** one computer, `mt` 10.0.26100, x64; manifests were only written into copies made by the test ( never into the demo or a file of Windows ); of how Windows treats a manifest only one thing is checked, whether it accepts it ( `CreateActCtx` ); which settings it really takes is not.
 
 ## Classes and requirements
 
@@ -762,10 +774,10 @@ Pitfalls found:
 - 'CertReport' 0.1.2: chapter 6, reads a report of the App Certification Kit ( installer or package ), explains it by the numbers of the tests, counts like the kit without the optional tests and compares two reports; only reading, no rights; no user interface of its own.
 - 'VerifierReport' 0.1: chapter 7, shows for which programs the Application Verifier is switched on, the keys without value and the logs, and explains a log as XML; only reading, no rights; no user interface of its own.
 - 'PackageCheck' 0.1: chapter 8, reads an app package ( MSIX, APPX ): who, rights in words, signer, and every block of 64 KB computed again; only reading, no rights; no user interface of its own. The two samples lie in `SamplePackages` next to the program.
-- 'ManifestReader' 0.1: chapter 9, reads the manifests embedded in a program or library ( resource type 24, the file loaded as data only ) and explains them in words; a prefix used without being declared is read all the same and named, a DTD is refused; only reading, no rights; no user interface of its own.
+- 'ManifestReader' 0.1.1: chapter 9, reads the manifests embedded in a program or library ( resource type 24, the file loaded as data only ), asks Windows with `CreateActCtx` whether it accepts each of them, and explains them in words; a prefix used without being declared is read all the same and named, a DTD is refused; only reading, no rights; no user interface of its own.
 - 'MainWindow' 0.6.0 and 'App' 0.1: the demo, one menu for every chapter. All versions are shown at the start; closing waits for 3d.
 - 'app.manifest' 0.1: embedded into the program; execution level `asInvoker`, Windows 10 and 11, DPI per monitor ( `PerMonitorV2` ); not in `WprHelper`.
-- Package number 0.7.0 ( `Version` in the project file ). Every source file carries its own number in its head, also the XAML and project files.
+- Package number 0.7.1 ( `Version` in the project file ). Every source file carries its own number in its head, also the XAML and project files.
 - .NET 11, `net11.0-windows10.0.26100.0` ( release 11.0.0 ). The Windows part comes from the package `Microsoft.Windows.SDK.NET.Ref`, which the .NET SDK fetches by itself.
 - Chapters 3, 4 and 5 need the Windows SDK ( `signtool`, `makecat`, `cdb`, and for chapter 5 the Windows Performance Toolkit with `wpr` and `wpaexporter` ); without it they say so. Chapter 6 needs only the report; the kit that writes it is part of the Windows SDK. Chapter 7 reads the registry and the logs without the SDK; `appverif.exe`, which writes them, is part of it. Chapter 8 reads a package without the SDK; `makeappx` and `makepri`, which write it, are part of it. Chapter 9 reads a manifest without the SDK; `mt`, which writes it, is part of it. Chapter 4 takes `cdb` from WinDbg ( package of Microsoft ) instead, when it is installed.
 - Package `Microsoft.Diagnostics.Runtime` 4.2.751201 ( release, signed by Microsoft and nuget.org ). With .NET 11 it puts these libraries into the program folder ( 3.3 MB together with ClrMD, counted in the built folder ): Azure.Core, Azure.Identity, Microsoft.Bcl.AsyncInterfaces, Microsoft.Diagnostics.NETCore.Client, Microsoft.Identity.Client, Microsoft.Identity.Client.Extensions.Msal, Microsoft.IdentityModel.Abstractions, Microsoft.Security.AntiSSRF, System.ClientModel, System.Memory.Data. Only release versions are used.
@@ -970,7 +982,19 @@ State 10.12.2026 ( chapter 9, package 0.7.0 ), same computer, without administra
 |the menu in the real demo: version line, the nine chapter menus in order, this program ( words and XML ), `kernel32.dll` ( no manifest, no XML ), cancel the dialog ( nothing written, menus enabled ), a file that is no program ( error line ), `changepk.exe`|test program with UI automation, the file dialogs filled through Win32|as expected; each file shown in under two seconds|
 |chapters 6, 7 and 8 again, with the ninth menu in the order of the menus|the test programs of chapters 6, 7 and 8|as expected|
 
-Not tested in chapter 9: changing or embedding a manifest through the demo ( it only reads ), how Windows really treats a manifest ( which settings it takes, side-by-side assemblies, whether it starts a program with a broken one ), 32-bit and ARM64 files, very large manifests ( the largest here: 1,858 bytes ), a manifest with a name instead of a number in a real file ( only without a file ), a file that changes while it is read, more than one computer.
+State 10.12.2026 ( chapter 9 looked at again, package 0.7.1 ), same computer, same way. A review of chapter 9 found that the sentence 'Windows itself starts the program' about `changepk.exe` was not measured, that the second reading depended on the English text of an error, that UTF-16 without a byte order mark was read as UTF-8, two wordings, and the sizes 1,858 and 1,112 bytes, which were not those of the run ( 1,898 and 1,136 ).
+
+|What it checks and why|How|Result|
+|-|-|-|
+|Windows accepts the manifests of the demo, `WprHelper.exe`, `notepad.exe`, `regedit.exe`, `mmc.exe` ( both ), `changepk.exe`, the DLL with `#2` and the copy written by `mt`|`CreateActCtx` through the demo, test program|as expected, all accepted|
+|the counter test: a copy of the demo with a broken manifest ( `</assembly>` changed, same length ) must be refused, with the reason of Windows and its error number; and a copy with the level `asInvokeX`|the same|both refused ( side-by-side configuration not valid ); the second one was a finding of this run|
+|a manifest without a file gets no line about Windows; UTF-16 little and big endian without byte order mark; a resource with a name called a name|the same|as expected|
+|copies with one protection taken out must fail ( the 16 above, the one for the prefixes changed to the new way, and six new: every refusal reported as accepted, a manifest without a file reported as accepted, the two UTF-16 checks without byte order mark taken out, a name called a number, `CreateActCtx` asked without the resource )|the tests above against each copy, and the unchanged source as a control|each fails ( between 1 and 7 checks ); the control passes|
+|the menu in the real demo, now also the line 'Windows accepts … yes' for this program, and chapters 6, 7 and 8 again|the test programs|as expected|
+
+Not tested: that the second reading works on a computer whose .NET gives its messages in another language ( .NET 11 brings no translated messages for `System.Xml`, here they are always English ); another encoding named in the XML declaration.
+
+Not tested in chapter 9: changing or embedding a manifest through the demo ( it only reads ), which settings of a manifest Windows really takes ( only whether it accepts it ), 32-bit and ARM64 files, very large manifests ( the largest here: 1,898 bytes ), a manifest with a name instead of a number in a real file ( only without a file ), a file that changes while it is read, more than one computer.
 
 Not tested in chapter 8: installing a package ( nothing was installed ), whether a signature fits the content ( only read ), bundles ( only refused ), other hash methods than SHA-256, packages for ARM64 or x86, a package written by Visual Studio, packages of the Store, very large packages ( the largest here: 505 blocks ), `makepri` with languages ( only scale ), more than one computer.
 

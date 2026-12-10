@@ -25,9 +25,10 @@ using System.Xml.Linq;
 namespace WindowsHelloDemo
 {
     /// <summary>
-    /// one manifest as stored in a program file: its resource number ( or name ) and its bytes exactly as stored
+    /// one manifest as stored in a program file: its resource number ( or name ), its bytes exactly as stored, and whether
+    /// Windows itself accepts it ( null when not asked, for a manifest without a file ) with the reason when it does not
     /// </summary>
-    public sealed record ManifestResource( string Name, byte[ ] Bytes );
+    public sealed record ManifestResource( string Name, byte[ ] Bytes, bool? Accepted = null, string WindowsReason = "" );
 
     /// <summary>
     /// all manifests of a program file ( none when it has no manifest )
@@ -40,18 +41,20 @@ namespace WindowsHelloDemo
     /// resource of type 24 ( RT_MANIFEST ) in the file: number 1 for a program, 2 for a DLL, 3 for a DLL that is not
     /// loaded by the system loader. The file is loaded as data only ( LoadLibraryEx with LOAD_LIBRARY_AS_DATAFILE and
     /// LOAD_LIBRARY_AS_IMAGE_RESOURCE ): no code of it runs.
+    /// Whether Windows itself accepts a manifest is asked with CreateActCtx, the function the loader uses for it: it reads
+    /// the manifest from the file and resolves what it needs, without starting anything and without rights.
     /// Measured before ( 10.12.26, LAPTOP25, mt 10.0.26100.7705, journal Kapitel 9 ): mt does not give out the bytes as
     /// stored, it writes them anew ( UTF-8 with BOM, empty elements written out ); a .NET program without a manifest of
     /// its own carries the one of the SDK ( name MyApplication.app, asInvoker ); kernel32.dll has none ( mt: exit 31 ).
-    /// changepk.exe of Windows uses the prefix asmv3 without declaring it: mt refuses to read it ( exit 31 ), Windows starts the
-    /// program all the same; such a manifest is read here with the prefix given, and the line "note:" names it.
+    /// changepk.exe of Windows uses the prefix asmv3 without declaring it: mt refuses to read it ( exit 31 ); such a manifest
+    /// is read here with the prefix given, and the line "note:" names it.
     /// created on: 10.12.26
     /// last edit: 10.12.26
     /// </summary>
     public static class ManifestReader
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.1";
+        public static readonly string version = "0.1.1";
 
         /// <summary>the resource type of a manifest</summary>
         const int RtManifest = 24;
@@ -63,6 +66,7 @@ namespace WindowsHelloDemo
         const uint LoadAsImageResource = 0x00000020;
         const int ErrorResourceTypeNotFound = 1813;
         const int ErrorResourceDataNotFound = 1812;
+        const uint ActCtxResourceNameValid = 0x00000008;
 
         /// <summary>the Windows versions a program may name as supported ( compatibility section of the manifest )</summary>
         static readonly Dictionary<string, string> systems = new Dictionary<string, string>( StringComparer.OrdinalIgnoreCase )
@@ -119,6 +123,27 @@ namespace WindowsHelloDemo
 
         delegate bool EnumNames( IntPtr module, IntPtr type, IntPtr name, IntPtr parameter );
 
+        /// <summary>ACTCTXW: which file and which resource the activation context is made from</summary>
+        [StructLayout( LayoutKind.Sequential, CharSet = CharSet.Unicode )]
+        struct ActCtx
+        {
+            public int Size;
+            public uint Flags;
+            public string Source;
+            public ushort ProcessorArchitecture;
+            public ushort LangId;
+            public string? AssemblyDirectory;
+            public IntPtr ResourceName;
+            public string? ApplicationName;
+            public IntPtr Module;
+        }   // end: ActCtx
+
+        [DllImport( "kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode )]
+        static extern IntPtr CreateActCtxW( ref ActCtx context );
+
+        [DllImport( "kernel32.dll" )]
+        static extern void ReleaseActCtx( IntPtr context );
+
         /// <summary>
         /// reads all manifests of the file; throws FileNotFoundException, InvalidDataException ( not a program file ) or
         /// IOException ( the file cannot be opened ) with the reason
@@ -161,13 +186,17 @@ namespace WindowsHelloDemo
 
                 List<ManifestResource> manifests = new List<ManifestResource>( );
                 foreach ( IntPtr name in names )
-                    manifests.Add( new ManifestResource( "#" + name.ToInt64( ), Load( module, name, file ) ) );
+                {   // a manifest with a number
+                    ( bool accepted, string reason ) = Accepts( info.FullName, name );
+                    manifests.Add( new ManifestResource( "#" + name.ToInt64( ), Load( module, name, file ), accepted, reason ) );
+                }   // end: a manifest with a number
                 foreach ( string name in stringNames )
                 {   // a manifest with a name instead of a number
                     IntPtr text = Marshal.StringToHGlobalUni( name );
                     try
                     {
-                        manifests.Add( new ManifestResource( name, Load( module, text, file ) ) );
+                        ( bool accepted, string reason ) = Accepts( info.FullName, text );
+                        manifests.Add( new ManifestResource( name, Load( module, text, file ), accepted, reason ) );
                     }
                     finally
                     {
@@ -182,6 +211,30 @@ namespace WindowsHelloDemo
             }
 
         }   // end: ManifestContent Read
+
+        /// <summary>
+        /// asks Windows itself whether it accepts the manifest: CreateActCtx makes the activation context from this resource
+        /// of the file, as the loader does before a program starts; nothing is started, the context is released at once
+        /// </summary>
+        static ( bool Accepted, string Reason ) Accepts( string file, IntPtr resource )
+        {
+            ActCtx context = new ActCtx
+            {
+                Size = Marshal.SizeOf<ActCtx>( ),
+                Flags = ActCtxResourceNameValid,
+                Source = file,
+                ResourceName = resource
+            };
+            IntPtr handle = CreateActCtxW( ref context );
+            if ( handle == new IntPtr( -1 ) )
+            {   // refused
+                int code = Marshal.GetLastWin32Error( );
+                return ( false, $"{new Win32Exception( code ).Message.TrimEnd( '.', ' ', '\r', '\n' )}, error {code}" );
+            }   // end: refused
+            ReleaseActCtx( handle );
+            return ( true, "" );
+
+        }   // end: ( bool, string ) Accepts
 
         /// <summary>
         /// the bytes of one manifest resource, copied out before the file is freed
@@ -205,7 +258,8 @@ namespace WindowsHelloDemo
         }   // end: byte[] Load
 
         /// <summary>
-        /// the text of a manifest: UTF-16 or UTF-8 by its byte order mark, otherwise UTF-8; the mark itself is left out
+        /// the text of a manifest: UTF-16 or UTF-8 by its byte order mark; without a mark UTF-16 when the first character is
+        /// '&lt;' in UTF-16 ( as the XML standard finds it, appendix F ), otherwise UTF-8; the mark itself is left out
         /// </summary>
         public static string Text( byte[ ] bytes )
         {
@@ -215,6 +269,10 @@ namespace WindowsHelloDemo
                 return ( Encoding.BigEndianUnicode.GetString( bytes, 2, bytes.Length - 2 ) );
             if ( bytes.Length >= 3 && bytes[ 0 ] == 0xEF && bytes[ 1 ] == 0xBB && bytes[ 2 ] == 0xBF )
                 return ( Encoding.UTF8.GetString( bytes, 3, bytes.Length - 3 ) );
+            if ( bytes.Length >= 2 && bytes[ 0 ] == 0x3C && bytes[ 1 ] == 0x00 )
+                return ( Encoding.Unicode.GetString( bytes ) );
+            if ( bytes.Length >= 2 && bytes[ 0 ] == 0x00 && bytes[ 1 ] == 0x3C )
+                return ( Encoding.BigEndianUnicode.GetString( bytes ) );
             return ( Encoding.UTF8.GetString( bytes ) );
 
         }   // end: string Text
@@ -236,15 +294,19 @@ namespace WindowsHelloDemo
             foreach ( ManifestResource manifest in content.Manifests )
             {   // each manifest
                 text.Add( $"  resource {manifest.Name} ( {Purpose( manifest.Name )} ), {manifest.Bytes.Length:N0} bytes:" );
+                if ( manifest.Accepted == true )
+                    text.Add( "    Windows accepts this manifest ( CreateActCtx, as the loader does ): yes." );
+                else if ( manifest.Accepted == false )
+                    text.Add( $"    Windows accepts this manifest ( CreateActCtx, as the loader does ): no ( {manifest.WindowsReason} )." );
                 string xml = Text( manifest.Bytes );
+                List<string> prefixes = Prefixes( xml );
                 XElement root;
                 try
                 {
                     root = Parse( xml, new List<string>( ) );
                 }
-                catch ( XmlException strict ) when ( strict.Message.Contains( "undeclared prefix" ) )
-                {   // a prefix used without being declared: read it again with these prefixes given
-                    List<string> prefixes = Prefixes( xml );
+                catch ( XmlException ) when ( prefixes.Count > 0 )
+                {   // prefixes used without being declared ( the message of the error depends on the language, so not read ): read it again with them given
                     try
                     {
                         root = Parse( xml, prefixes );
@@ -263,7 +325,7 @@ namespace WindowsHelloDemo
                 }   // end: not XML
                 text.AddRange( Explain( root ) );
             }   // end: each manifest
-            text.Add( $"Result: {( content.Manifests.Count == 1 ? "1 manifest" : $"{content.Manifests.Count} manifests" )} read; what is not explained above is named as unknown." );
+            text.Add( $"Result: {( content.Manifests.Count == 1 ? "1 manifest" : $"{content.Manifests.Count} manifests" )} read; values not known here are named as unknown, other settings are only listed." );
             return ( text );
 
         }   // end: List<string> Describe
@@ -366,7 +428,7 @@ namespace WindowsHelloDemo
                 "#1" => "for a program",
                 "#2" => "for a DLL",
                 "#3" => "for a DLL, not used by the system loader",
-                _ => "number not used by Windows itself"
+                _ => name.StartsWith( "#" ) ? "number not used by Windows itself" : "name not used by Windows itself"
             } );
 
         }   // end: string Purpose
