@@ -29,7 +29,7 @@ namespace WindowsHelloDemo
         /// created on: 01.12.26
         /// last edit: 10.12.26
         /// </summary>
-        Version version = new Version( "0.6.0" );
+        Version version = new Version( "0.6.1" );
 
         readonly WindowsHello hello = new WindowsHello( );
         readonly CancellationTokenSource closing = new CancellationTokenSource( );
@@ -38,6 +38,7 @@ namespace WindowsHelloDemo
         readonly HelloSignIn signIn;
         readonly System.Windows.Threading.DispatcherTimer timer = new System.Windows.Threading.DispatcherTimer( );
         SignInKind shown = SignInKind.None;
+        bool recordingFocus;      // chapter 10: one focus recording at a time
 
         /// <summary>
         /// standard constructor
@@ -55,7 +56,7 @@ namespace WindowsHelloDemo
             timer.Start( );
 
             Display( "Init ... ok" );
-            Display( $"Windows-Hello-Demo {version}, App {App.version}, WindowsHello {WindowsHello.version}, HelloSignIn {HelloSignIn.version}, SignatureCheck {SignatureCheck.version}, TestSigning {TestSigning.version}, TestAuthority {TestAuthority.version}, TestCatalog {TestCatalog.version}, DumpCheck {DumpCheck.version}, PerfShared {PerfShared.version}, PerfCheck {PerfCheck.version}, CertReport {CertReport.version}, VerifierReport {VerifierReport.version}, PackageCheck {PackageCheck.version}, ManifestReader {ManifestReader.version}" );
+            Display( $"Windows-Hello-Demo {version}, App {App.version}, WindowsHello {WindowsHello.version}, HelloSignIn {HelloSignIn.version}, SignatureCheck {SignatureCheck.version}, TestSigning {TestSigning.version}, TestAuthority {TestAuthority.version}, TestCatalog {TestCatalog.version}, DumpCheck {DumpCheck.version}, PerfShared {PerfShared.version}, PerfCheck {PerfCheck.version}, CertReport {CertReport.version}, VerifierReport {VerifierReport.version}, PackageCheck {PackageCheck.version}, ManifestReader {ManifestReader.version}, UiTree {UiTree.version}" );
             ( int leftRoots, int leftLeaves ) = TestAuthority.Leftovers( );
             if ( leftRoots + leftLeaves > 0 )
                 Display( $"Left over from chapter 3d: {leftRoots} test CA in CurrentUser\\Root, {leftLeaves} certificates; 3d or Delete removes them ( log: {TestAuthority.TrustLogFile} )." );
@@ -642,6 +643,67 @@ namespace WindowsHelloDemo
         }   // end: Task ShowManifest
 
         /// <summary>
+        /// handler function -> chapter 10: the element tree of this window as UI automation shows it, with the findings; read
+        /// in a worker thread, because UI automation asks this window for every value; the menus stay usable meanwhile
+        /// </summary>
+        private async void MenuUiTree_Click( object sender, RoutedEventArgs e )
+        {
+            IntPtr handle = new WindowInteropHelper( this ).Handle;
+            await Execute( async ( ) =>
+            {
+                List<UiNode> nodes = await Task.Run( ( ) => UiTree.Read( System.Windows.Automation.AutomationElement.FromHandle( handle ) ) );
+                foreach ( string line in UiTree.Describe( nodes ) )
+                    Display( line );
+            }, false );
+
+        }   // end: MenuUiTree_Click
+
+        /// <summary>
+        /// handler function -> chapter 10: for 10 s every change of the keyboard focus inside this program, like accevent;
+        /// the menus stay usable, so that the focus can be moved through them; one recording at a time
+        /// </summary>
+        private async void MenuUiFocus_Click( object sender, RoutedEventArgs e )
+        {
+            if ( recordingFocus )
+            {   // one recording at a time
+                Display( "The focus is already being recorded." );
+                return;
+            }   // end: one recording at a time
+            recordingFocus = true;
+            menuUiFocus.IsEnabled = false;
+            Display( "Recording the focus in this window for 10 s: move it with the mouse or the keyboard ( Alt, arrow keys, Tab ) ..." );
+            await Execute( async ( ) =>
+            {
+                foreach ( string line in await UiTree.RecordFocus( Environment.ProcessId, TimeSpan.FromSeconds( 10 ), closing.Token ) )
+                    Display( line );
+            }, false );
+            recordingFocus = false;
+            menuUiFocus.IsEnabled = true;
+
+        }   // end: MenuUiFocus_Click
+
+        /// <summary>
+        /// handler function -> chapter 10: starts inspect.exe of the Windows SDK; its manifest asks for uiAccess ( chapter 9 ),
+        /// so it is started by the shell of Windows, which alone may start such a program
+        /// </summary>
+        private async void MenuUiInspect_Click( object sender, RoutedEventArgs e )
+        {
+            await Execute( async ( ) =>
+            {
+                string? inspect = SignatureCheck.SdkToolPath( "inspect.exe" );
+                if ( inspect == null )
+                {   // no SDK
+                    Display( "inspect.exe was not found: it is part of the Windows SDK." );
+                    return;
+                }   // end: no SDK
+                using System.Diagnostics.Process? started = await Task.Run( ( ) => System.Diagnostics.Process.Start(
+                    new System.Diagnostics.ProcessStartInfo( inspect ) { UseShellExecute = true } ) );
+                Display( $"Started: {inspect}{( started != null ? $" ( process {started.Id} )" : "" )}. Close it yourself when done." );
+            }, false );
+
+        }   // end: MenuUiInspect_Click
+
+        /// <summary>
         /// chapter 6: a report from the file dialog; it starts in the folder CertReports next to the program ( the two
         /// reports of the measured runs ), if it is there; null when cancelled
         /// </summary>
@@ -671,17 +733,21 @@ namespace WindowsHelloDemo
         /// <summary>
         /// one place for all errors; disables the menus while an action is running
         /// </summary>
-        private async Task Execute( Func<Task> helloCall)
+        private async Task Execute( Func<Task> helloCall, bool lockMenus = true )
         {
-            menuHello.IsEnabled = false;
-            menuSignIn.IsEnabled = false;
-            menuSignatures.IsEnabled = false;
-            menuDebug.IsEnabled = false;
-            menuPerformance.IsEnabled = false;
-            menuCertification.IsEnabled = false;
-            menuVerifier.IsEnabled = false;
-            menuPackage.IsEnabled = false;
-            menuManifest.IsEnabled = false;
+            if ( lockMenus )
+            {   // the menus wait for the action ( chapter 10 keeps them: its focus recording needs them )
+                menuHello.IsEnabled = false;
+                menuSignIn.IsEnabled = false;
+                menuSignatures.IsEnabled = false;
+                menuDebug.IsEnabled = false;
+                menuPerformance.IsEnabled = false;
+                menuCertification.IsEnabled = false;
+                menuVerifier.IsEnabled = false;
+                menuPackage.IsEnabled = false;
+                menuManifest.IsEnabled = false;
+                menuUi.IsEnabled = false;
+            }   // end: the menus wait for the action
             try
             {
                 await helloCall( );
@@ -692,15 +758,19 @@ namespace WindowsHelloDemo
             }   // end: show it, the program goes on
             finally
             {
-                menuHello.IsEnabled = true;
-                menuSignIn.IsEnabled = true;
-                menuSignatures.IsEnabled = true;
-                menuDebug.IsEnabled = true;
-                menuPerformance.IsEnabled = true;
-                menuCertification.IsEnabled = true;
-                menuVerifier.IsEnabled = true;
-                menuPackage.IsEnabled = true;
-                menuManifest.IsEnabled = true;
+                if ( lockMenus )
+                {   // free again
+                    menuHello.IsEnabled = true;
+                    menuSignIn.IsEnabled = true;
+                    menuSignatures.IsEnabled = true;
+                    menuDebug.IsEnabled = true;
+                    menuPerformance.IsEnabled = true;
+                    menuCertification.IsEnabled = true;
+                    menuVerifier.IsEnabled = true;
+                    menuPackage.IsEnabled = true;
+                    menuManifest.IsEnabled = true;
+                    menuUi.IsEnabled = true;
+                }   // end: free again
                 ShowState( );
             }
 
