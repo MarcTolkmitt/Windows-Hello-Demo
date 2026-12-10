@@ -27,9 +27,9 @@ namespace WindowsHelloDemo
     {
         /// <summary>
         /// created on: 01.12.26
-        /// last edit: 09.12.26
+        /// last edit: 10.12.26
         /// </summary>
-        Version version = new Version( "0.5.4" );
+        Version version = new Version( "0.6.0" );
 
         readonly WindowsHello hello = new WindowsHello( );
         readonly CancellationTokenSource closing = new CancellationTokenSource( );
@@ -55,7 +55,7 @@ namespace WindowsHelloDemo
             timer.Start( );
 
             Display( "Init ... ok" );
-            Display( $"Windows-Hello-Demo {version}, App {App.version}, WindowsHello {WindowsHello.version}, HelloSignIn {HelloSignIn.version}, SignatureCheck {SignatureCheck.version}, TestSigning {TestSigning.version}, TestAuthority {TestAuthority.version}, TestCatalog {TestCatalog.version}, DumpCheck {DumpCheck.version}, PerfShared {PerfShared.version}, PerfCheck {PerfCheck.version}, CertReport {CertReport.version}, VerifierReport {VerifierReport.version}, PackageCheck {PackageCheck.version}" );
+            Display( $"Windows-Hello-Demo {version}, App {App.version}, WindowsHello {WindowsHello.version}, HelloSignIn {HelloSignIn.version}, SignatureCheck {SignatureCheck.version}, TestSigning {TestSigning.version}, TestAuthority {TestAuthority.version}, TestCatalog {TestCatalog.version}, DumpCheck {DumpCheck.version}, PerfShared {PerfShared.version}, PerfCheck {PerfCheck.version}, CertReport {CertReport.version}, VerifierReport {VerifierReport.version}, PackageCheck {PackageCheck.version}, ManifestReader {ManifestReader.version}" );
             ( int leftRoots, int leftLeaves ) = TestAuthority.Leftovers( );
             if ( leftRoots + leftLeaves > 0 )
                 Display( $"Left over from chapter 3d: {leftRoots} test CA in CurrentUser\\Root, {leftLeaves} certificates; 3d or Delete removes them ( log: {TestAuthority.TrustLogFile} )." );
@@ -594,6 +594,54 @@ namespace WindowsHelloDemo
         }   // end: MenuPackageCheck_Click
 
         /// <summary>
+        /// handler function -> chapter 9: the manifest embedded in this program, explained in words and as XML
+        /// </summary>
+        private async void MenuManifestOwn_Click( object sender, RoutedEventArgs e )
+        {
+            string? own = Environment.ProcessPath;
+            if ( own == null )
+            {   // cannot happen for a normal start
+                Display( "Error: the path of this program is not known." );
+                return;
+            }   // end: cannot happen for a normal start
+            await ShowManifest( own );
+
+        }   // end: MenuManifestOwn_Click
+
+        /// <summary>
+        /// handler function -> chapter 9: the manifest of a program file from the dialog; the file is read as data, it does
+        /// not run
+        /// </summary>
+        private async void MenuManifestFile_Click( object sender, RoutedEventArgs e )
+        {
+            string? file = ChooseFile( "Manifest: choose a program file ( exe or dll )", "",
+                "Program files|*.exe;*.dll|All files|*.*" );
+            if ( file == null )
+                return;
+            await ShowManifest( file );
+
+        }   // end: MenuManifestFile_Click
+
+        /// <summary>
+        /// chapter 9: reads the manifests of the file and shows the words, then each manifest as XML
+        /// </summary>
+        private async Task ShowManifest( string file )
+        {
+            await Execute( async ( ) =>
+            {
+                ManifestContent content = await Task.Run( ( ) => ManifestReader.Read( file ) );
+                foreach ( string line in ManifestReader.Describe( content ) )
+                    Display( line );
+                foreach ( ManifestResource manifest in content.Manifests )
+                {   // the XML as stored
+                    Display( $"XML of resource {manifest.Name}:" );
+                    Display( ManifestReader.Text( manifest.Bytes ).TrimEnd( ) );
+                }   // end: the XML as stored
+            } );
+
+        }   // end: Task ShowManifest
+
+        /// <summary>
         /// chapter 6: a report from the file dialog; it starts in the folder CertReports next to the program ( the two
         /// reports of the measured runs ), if it is there; null when cancelled
         /// </summary>
@@ -633,6 +681,7 @@ namespace WindowsHelloDemo
             menuCertification.IsEnabled = false;
             menuVerifier.IsEnabled = false;
             menuPackage.IsEnabled = false;
+            menuManifest.IsEnabled = false;
             try
             {
                 await helloCall( );
@@ -651,6 +700,7 @@ namespace WindowsHelloDemo
                 menuCertification.IsEnabled = true;
                 menuVerifier.IsEnabled = true;
                 menuPackage.IsEnabled = true;
+                menuManifest.IsEnabled = true;
                 ShowState( );
             }
 
