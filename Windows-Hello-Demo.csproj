@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- file: Windows-Hello-Demo.csproj, version 0.3.5 ( the package number is Version below )
+  <!-- file: Windows-Hello-Demo.csproj, version 0.3.6 ( the package number is Version below )
        created on: 01.12.26
        last edit: 10.12.26 -->
 
@@ -12,7 +12,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
-    <Version>0.7.5</Version>
+    <Version>0.7.6</Version>
     <!-- execution level asInvoker, Windows 10/11, DPI per monitor; see the head of app.manifest -->
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>

@@ -29,7 +29,7 @@ namespace WindowsHelloDemo
         /// created on: 01.12.26
         /// last edit: 10.12.26
         /// </summary>
-        Version version = new Version( "0.6.1" );
+        Version version = new Version( "0.6.2" );
 
         readonly WindowsHello hello = new WindowsHello( );
         readonly CancellationTokenSource closing = new CancellationTokenSource( );
@@ -39,6 +39,7 @@ namespace WindowsHelloDemo
         readonly System.Windows.Threading.DispatcherTimer timer = new System.Windows.Threading.DispatcherTimer( );
         SignInKind shown = SignInKind.None;
         bool recordingFocus;      // chapter 10: one focus recording at a time
+        bool recordingEvents;     // chapter 11: one event recording at a time
 
         /// <summary>
         /// standard constructor
@@ -56,7 +57,7 @@ namespace WindowsHelloDemo
             timer.Start( );
 
             Display( "Init ... ok" );
-            Display( $"Windows-Hello-Demo {version}, App {App.version}, WindowsHello {WindowsHello.version}, HelloSignIn {HelloSignIn.version}, SignatureCheck {SignatureCheck.version}, TestSigning {TestSigning.version}, TestAuthority {TestAuthority.version}, TestCatalog {TestCatalog.version}, DumpCheck {DumpCheck.version}, PerfShared {PerfShared.version}, PerfCheck {PerfCheck.version}, CertReport {CertReport.version}, VerifierReport {VerifierReport.version}, PackageCheck {PackageCheck.version}, ManifestReader {ManifestReader.version}, UiTree {UiTree.version}" );
+            Display( $"Windows-Hello-Demo {version}, App {App.version}, WindowsHello {WindowsHello.version}, HelloSignIn {HelloSignIn.version}, SignatureCheck {SignatureCheck.version}, TestSigning {TestSigning.version}, TestAuthority {TestAuthority.version}, TestCatalog {TestCatalog.version}, DumpCheck {DumpCheck.version}, PerfShared {PerfShared.version}, PerfCheck {PerfCheck.version}, CertReport {CertReport.version}, VerifierReport {VerifierReport.version}, PackageCheck {PackageCheck.version}, ManifestReader {ManifestReader.version}, UiTree {UiTree.version}, EventWatch {EventWatch.version}" );
             ( int leftRoots, int leftLeaves ) = TestAuthority.Leftovers( );
             if ( leftRoots + leftLeaves > 0 )
                 Display( $"Left over from chapter 3d: {leftRoots} test CA in CurrentUser\\Root, {leftLeaves} certificates; 3d or Delete removes them ( log: {TestAuthority.TrustLogFile} )." );
@@ -704,6 +705,58 @@ namespace WindowsHelloDemo
         }   // end: MenuUiInspect_Click
 
         /// <summary>
+        /// handler function -> chapter 11: for 10 s the events of this program, read inside it with an EventListener: the own
+        /// events, the exceptions and garbage collections of the .NET runtime; at the start the demo writes two own events,
+        /// throws and catches one exception and asks for one garbage collection, so that each kind shows up; the menus stay
+        /// usable meanwhile; one recording at a time
+        /// </summary>
+        private async void MenuEventsRecord_Click( object sender, RoutedEventArgs e )
+        {
+            if ( recordingEvents )
+            {   // one recording at a time
+                Display( "The events are already being recorded." );
+                return;
+            }   // end: one recording at a time
+            recordingEvents = true;
+            menuEventsRecord.IsEnabled = false;
+            Display( "Recording the events of this program for 10 s ( the menus can be used meanwhile ) ..." );
+            await Execute( async ( ) =>
+            {
+                foreach ( string line in await EventWatch.Record( TimeSpan.FromSeconds( 10 ), closing.Token, ( ) =>
+                {   // one event of each kind
+                    DemoEvents.Log.Step( 1, "chapter 11: recording started" );
+                    try
+                    {
+                        throw new InvalidOperationException( "chapter 11: an exception on purpose, caught at once" );
+                    }
+                    catch ( InvalidOperationException )
+                    {   // on purpose
+                    }   // end: on purpose
+                    GC.Collect( );
+                    DemoEvents.Log.Step( 2, "chapter 11: exception and garbage collection done" );
+                } ) )   // end: one event of each kind
+                    Display( line );
+            }, false );
+            recordingEvents = false;
+            menuEventsRecord.IsEnabled = true;
+
+        }   // end: MenuEventsRecord_Click
+
+        /// <summary>
+        /// handler function -> chapter 11: where tracelog is, which event sessions this program can see, and how a session
+        /// for the demo would be started ( that needs administrator rights; the demo starts none )
+        /// </summary>
+        private async void MenuEventsExplain_Click( object sender, RoutedEventArgs e )
+        {
+            await Execute( async ( ) =>
+            {
+                foreach ( string line in await EventWatch.Explain( closing.Token ) )
+                    Display( line );
+            } );
+
+        }   // end: MenuEventsExplain_Click
+
+        /// <summary>
         /// chapter 6: a report from the file dialog; it starts in the folder CertReports next to the program ( the two
         /// reports of the measured runs ), if it is there; null when cancelled
         /// </summary>
@@ -747,6 +800,7 @@ namespace WindowsHelloDemo
                 menuPackage.IsEnabled = false;
                 menuManifest.IsEnabled = false;
                 menuUi.IsEnabled = false;
+                menuEvents.IsEnabled = false;
             }   // end: the menus wait for the action
             try
             {
@@ -770,6 +824,7 @@ namespace WindowsHelloDemo
                     menuPackage.IsEnabled = true;
                     menuManifest.IsEnabled = true;
                     menuUi.IsEnabled = true;
+                    menuEvents.IsEnabled = true;
                 }   // end: free again
                 ShowState( );
             }
