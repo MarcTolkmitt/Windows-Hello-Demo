@@ -30,10 +30,13 @@ namespace WindowsHelloDemo
     /// of the Windows SDK ( the tree ) and 'accevent.exe' ( the events ), but in words and only for the window of this
     /// program. Read reads the control view ( the view inspect shows first ), Findings names what a screen reader cannot
     /// tell the user: an element that can be used but has no name, an automation id used twice, a menu item without an
-    /// access key. RecordFocus records for a while where the keyboard focus goes inside one program, one line per event as
+    /// access key. RecordFocus records for a while where the keyboard focus goes inside one program, one line per change as
     /// it arrives; events of other programs are only counted, not named.
-    /// Measured ( 10.12.26, LAPTOP25, journal Kapitel 10 ): a program that records its own window gets every focus change
-    /// twice, another process once; WPF names the access key of a top menu "Alt+F", of an item in a submenu only "F".
+    /// Measured ( 10.12.26, LAPTOP25, journal Kapitel 10, FokusProbe ): inside its own process UI automation delivers every
+    /// focus event twice to every handler ( the same element, thread and data, 0 to 2 ms apart; whether UI automation or WPF
+    /// moved the focus, with one or two handlers, with or without a handler in another process ); another process gets it
+    /// once. Why, was not examined. RecordFocus therefore leaves out an event for the element that already has the focus.
+    /// WPF names the access key of a top menu "Alt+F", of an item in a submenu only "F".
     /// Read and RecordFocus must not run on the thread of the window they look at: UI automation asks that window for
     /// every property, and its thread would wait for itself.
     /// created on: 10.12.26
@@ -42,7 +45,7 @@ namespace WindowsHelloDemo
     public static class UiTree
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.1";
+        public static readonly string version = "0.1.1";
 
         /// <summary>names are cut after this many characters ( the text of the window grows while it is read )</summary>
         public const int MaxName = 40;
@@ -178,14 +181,17 @@ namespace WindowsHelloDemo
         }   // end: List<string> Describe
 
         /// <summary>
-        /// records where the keyboard focus goes for the given time ( or until stop ), one line per event inside the
-        /// program with the process id; events of other programs are only counted
+        /// records where the keyboard focus goes for the given time ( or until stop ), one line per change inside the
+        /// program with the process id; an event for the element that already has the focus is counted, but not shown
+        /// ( a second delivery, see above ); events of other programs are only counted
         /// </summary>
         public static async Task<List<string>> RecordFocus( int processId, TimeSpan time, CancellationToken stop )
         {
             List<string> lines = new List<string>( );
             object gate = new object( );
             int others = 0;
+            int events = 0;
+            int[]? focused = null;  // runtime id of the element that has the focus in this program, null after another program
             Stopwatch watch = Stopwatch.StartNew( );
             AutomationFocusChangedEventHandler handler = ( sender, e ) =>
             {
@@ -194,13 +200,24 @@ namespace WindowsHelloDemo
                     if ( sender is not AutomationElement element )
                         return;
                     if ( element.Current.ProcessId != processId )
-                    {   // another program: only counted
-                        Interlocked.Increment( ref others );
+                    {   // another program: only counted, and the focus has left this program
+                        lock ( gate )
+                        {
+                            others++;
+                            focused = null;
+                        }
                         return;
                     }   // end: another program
+                    int[] id = element.GetRuntimeId( );
                     string line = $"{watch.Elapsed.TotalSeconds,5:F1} s  {Line( Node( element, 0 ) )}";
                     lock ( gate )
+                    {   // one line per change
+                        events++;
+                        if ( focused != null && focused.SequenceEqual( id ) )
+                            return;
+                        focused = id;
                         lines.Add( line );
+                    }   // end: one line per change
                 }
                 catch ( ElementNotAvailableException )
                 {   // gone before it was read: not counted
@@ -222,10 +239,18 @@ namespace WindowsHelloDemo
                 await Task.Run( ( ) => Automation.RemoveAutomationFocusChangedEventHandler( handler ) );
             }
             List<string> words = new List<string>( );
+            int count, received, elsewhere;
             lock ( gate )
+            {   // copy under the lock: a late event may still arrive
                 words.AddRange( lines.Select( l => "    " + l ) );
-            int count = words.Count;
-            words.Add( $"Result: {count} focus event{( count == 1 ? "" : "s" )} in this program in {recorded.TotalSeconds:F0} s, {others} in other programs ( not named )." );
+                count = lines.Count;
+                received = events;
+                elsewhere = others;
+            }   // end: copy under the lock
+            string how = received == count ? ""
+                : received == 2 * count ? $" ( {received} events: in its own process each arrives twice )"
+                : $" ( {received} events )";
+            words.Add( $"Result: {count} focus change{( count == 1 ? "" : "s" )} in this program{how} in {recorded.TotalSeconds:F0} s, {elsewhere} in other programs ( not named )." );
             return ( words );
 
         }   // end: Task<List<string>> RecordFocus

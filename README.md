@@ -764,7 +764,7 @@ Pitfalls found:
 A screen reader does not see pixels. It asks Windows for the elements of a window through UI automation: their type ( button, menu item, text ), name, automation id, access key and whether they can take the keyboard focus. Test programs work the same way; the click tests of this demo find every menu by its automation id. `inspect.exe` of the Windows SDK shows this tree for any window, `accevent.exe` shows the events, for example where the keyboard focus goes. The menu '10: UI automation (inspect, accevent)' does the same for its own window, in words, and starts `inspect`.
 
 - **Show the element tree of this window:** one line per element of the control view ( the view `inspect` shows first ), indented by its depth, then the findings: an element that can be used but has no name ( a screen reader can only say 'Button' ), an automation id used twice ( a test program finds only the first ), a menu item without an access key.
-- **Record the focus in this window for 10 s:** every focus event of this program, with the time; the menus stay usable, so that the focus can be moved through them with the mouse or the keyboard. Events of other programs are only counted, not named.
+- **Record the focus in this window for 10 s:** every change of the focus in this program, with the time; the menus stay usable, so that the focus can be moved through them with the mouse or the keyboard. Events of other programs are only counted, not named.
 - **Start inspect:** `inspect.exe` from the newest Windows SDK.
 
 ```c#
@@ -773,13 +773,21 @@ A screen reader does not see pixels. It asks Windows for the elements of a windo
 
 UI automation asks the window for every value it gives out. A program that reads its own window must therefore do it from another thread: on the thread of the window it would wait for itself. The demo reads in `Task.Run` and records the focus the same way.
 
-What the demo finds in its own window ( measured here, 10.12.2026 ): 42 elements and 7 findings. The menu bar has no name, and the six small buttons of the two scroll bars have none either; they come from the template of WPF, not from this program. All ten chapter menus have an access key ( `Alt+1` … `Alt+9`, and `Alt+0` for chapter 10 ). The tree is not fixed: once the text is longer than the window, the scroll bar gets two more buttons ( page up, page down ), and the demo itself made it so by writing the tree out.
+What the demo finds in its own window ( measured here, 10.12.2026 ): 42 elements and 6 findings: the six small buttons of the two scroll bars have no name; they come from the template of WPF, not from this program. The menu bar had no name either ( 7 findings in package 0.7.3 ); since 0.7.4 it is called 'Chapters' ( `AutomationProperties.Name` in the XAML ). All ten chapter menus have an access key ( `Alt+1` … `Alt+9`, and `Alt+0` for chapter 10 ). The tree is not fixed: once the text is longer than the window, the scroll bar gets two more buttons ( page up, page down ), and the demo itself made it so by writing the tree out.
 
 `inspect` asks in its manifest for `uiAccess` ( chapter 9 ): it may read and control the windows of other programs. Such a program is only started by the shell of Windows, so the demo starts it with `UseShellExecute`; started directly ( `CreateProcess` ) Windows refuses it with error 740, 'the requested operation requires elevation' ( measured ). The test asked `inspect` to close with a window message; it was still running 10 s later, and the test ended its process.
 
 Pitfalls found:
 
-- a program that records the focus of its own window gets every focus event twice; another process recording the same window gets it once ( measured with both at the same time ). The demo shows the events as they arrive and calls them events, not changes;
+- inside its own process UI automation delivers every focus event twice to every handler; another process gets it once. Measured with a small probe ( 10.12.2026, three buttons, 6 changes of the focus ):
+
+|Case|in the own process|in another process|
+|-|-|-|
+|one handler inside, one outside|12 ( each twice )|6|
+|one handler inside, none outside|12 ( each twice )|–|
+|two handlers inside|24: each handler twice, in turns|6|
+
+  Both deliveries are the same in every value ( element, thread, object id and child id 0, 0 to 2 ms apart ), whether UI automation or WPF itself moved the focus; it is not the bridge of the old MSAA events ( that was the first guess, and it is wrong ). Why UI automation delivers twice inside the process was not examined. Since package 0.7.4 the demo shows one line per change: an event for the element that already has the focus is counted, not shown, and the result line names both numbers ( '3 focus changes in this program ( 6 events: in its own process each arrives twice )' ). When the focus goes to another program in between and comes back to the same element, that is a change again;
 - WPF names the access key of a top menu `Alt+F`, of an item in a submenu only `F`; Windows itself names the key of the system menu 'ALT + Speicherplatz' on this German Windows ( 'Speicherplatz' is storage space, the space bar is meant );
 - the items of a submenu are only in the tree while it is open, and then twice ( under the menu item and in the window of the open submenu ); the findings about access keys cover the top menus, and the items of a submenu only when it is open;
 - registering for the focus events took more than a second here; focus changes made meanwhile arrived together at the start of the recording ( 0.0 s ). The time of a line is when the event arrived;
@@ -803,10 +811,10 @@ Pitfalls found:
 - 'VerifierReport' 0.1: chapter 7, shows for which programs the Application Verifier is switched on, the keys without value and the logs, and explains a log as XML; only reading, no rights; no user interface of its own.
 - 'PackageCheck' 0.1: chapter 8, reads an app package ( MSIX, APPX ): who, rights in words, signer, and every block of 64 KB computed again; only reading, no rights; no user interface of its own. The two samples lie in `SamplePackages` next to the program.
 - 'ManifestReader' 0.1.2: chapter 9, reads the manifests embedded in a program or library ( resource type 24, the file loaded as data only ), asks Windows on this computer with `CreateActCtx` whether it accepts each of them, and explains them in words; a prefix used without being declared is read all the same and named, a DTD is refused; only reading, no rights; no user interface of its own.
-- 'UiTree' 0.1: chapter 10, reads the element tree of a window through UI automation ( control view, as `inspect` ), names what a screen reader cannot tell ( usable without a name, an automation id twice, a menu item without an access key ), and records the focus events of one program for a while ( others only counted ); must not run on the thread of the window it reads; no user interface of its own.
+- 'UiTree' 0.1.1: chapter 10, reads the element tree of a window through UI automation ( control view, as `inspect` ), names what a screen reader cannot tell ( usable without a name, an automation id twice, a menu item without an access key ), and records the changes of the focus in one program for a while ( the second delivery inside the own process counted, not shown; others only counted ); must not run on the thread of the window it reads; no user interface of its own.
 - 'MainWindow' 0.6.1 and 'App' 0.1: the demo, one menu for every chapter. All versions are shown at the start; closing waits for 3d.
 - 'app.manifest' 0.1: embedded into the program; execution level `asInvoker`, Windows 10 and 11, DPI per monitor ( `PerMonitorV2` ); not in `WprHelper`.
-- Package number 0.7.3 ( `Version` in the project file ). Every source file carries its own number in its head, also the XAML and project files.
+- Package number 0.7.4 ( `Version` in the project file ). Every source file carries its own number in its head, also the XAML and project files.
 - .NET 11, `net11.0-windows10.0.26100.0` ( release 11.0.0 ). The Windows part comes from the package `Microsoft.Windows.SDK.NET.Ref`, which the .NET SDK fetches by itself.
 - Chapters 3, 4 and 5 need the Windows SDK ( `signtool`, `makecat`, `cdb`, and for chapter 5 the Windows Performance Toolkit with `wpr` and `wpaexporter` ); without it they say so. Chapter 6 needs only the report; the kit that writes it is part of the Windows SDK. Chapter 7 reads the registry and the logs without the SDK; `appverif.exe`, which writes them, is part of it. Chapter 8 reads a package without the SDK; `makeappx` and `makepri`, which write it, are part of it. Chapter 9 reads a manifest without the SDK; `mt`, which writes it, is part of it. Chapter 10 reads its window and records the focus without the SDK; only 'Start inspect' needs it. Chapter 4 takes `cdb` from WinDbg ( package of Microsoft ) instead, when it is installed.
 - Package `Microsoft.Diagnostics.Runtime` 4.2.751201 ( release, signed by Microsoft and nuget.org ). With .NET 11 it puts these libraries into the program folder ( 3.3 MB together with ClrMD, counted in the built folder ): Azure.Core, Azure.Identity, Microsoft.Bcl.AsyncInterfaces, Microsoft.Diagnostics.NETCore.Client, Microsoft.Identity.Client, Microsoft.Identity.Client.Extensions.Msal, Microsoft.IdentityModel.Abstractions, Microsoft.Security.AntiSSRF, System.ClientModel, System.Memory.Data. Only release versions are used.
@@ -1045,6 +1053,16 @@ State 10.12.2026 ( chapter 10, package 0.7.3 ), same computer, without administr
 |the focus recorded by the demo while the test moves it over three menus, and at the same time by the test from outside|the same|as expected; in the demo every change twice, from outside once; the result line says 10 s|
 |`inspect` started and found as a new process, then closed by the test; started directly ( without the shell ) it must be refused|the same|as expected; a window message did not close it within 10 s, the test ended the process; refused directly with 740|
 |chapters 6, 7, 8 and 9 again, with the tenth menu in the order of the menus|the test programs of chapters 6 to 9|as expected|
+
+State 10.12.2026 ( chapter 10 again, package 0.7.4 ), same computer, without administrator rights, built from the commit that adds these lines into an empty folder; the DLL in the test folder compared by its hash. The checks of 0.7.3 above were run again; what changed:
+
+|What it checks and why|How|Result|
+|-|-|-|
+|the focus moved to three elements inside the test program: one line per change, the second delivery counted but not shown, the result line names both numbers|test program|as expected: 3 changes, 6 events|
+|the focus goes from the window of the test to a window of a second process ( the same test program started again ) and back to the same button: that must be two lines for the button, the other program counted, its button not named|the same, the second process ended and checked to be gone|as expected|
+|copies with one protection taken out, in addition to the 20 above ( one of them now on the new counter of other programs ): the second delivery shown again, the element not remembered, another program not resetting the element, the words 'each arrives twice' for the wrong numbers|the tests above against each copy, and the unchanged source as a control|each of the 24 fails ( between 1 and 7 checks ); the control passes|
+|the menu in the real demo: the menu bar is called 'Chapters', no finding about it; the focus recorded by the demo as changes, the numbers in the result line, no line twice in a row; from outside every event once|test program with UI automation|as expected, 42 elements, 6 findings; 3 changes from 6 events, from outside no parenthesis|
+|chapters 6, 7, 8 and 9 again|the test programs of chapters 6 to 9|as expected|
 
 Not tested in chapter 10: the trees of other programs ( only the own window ), the raw view and the content view of UI automation ( only the control view ), other events than the focus, a real screen reader, the work inside `inspect` and `accevent` ( `inspect` only started ), the demo when Windows scales the screen differently, more than one computer.
 
