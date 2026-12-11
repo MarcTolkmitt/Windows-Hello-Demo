@@ -29,7 +29,7 @@ namespace WindowsHelloDemo
         /// created on: 01.12.26
         /// last edit: 11.12.26
         /// </summary>
-        Version version = new Version( "0.7.0" );
+        Version version = new Version( "0.7.1" );
 
         readonly WindowsHello hello = new WindowsHello( );
         readonly CancellationTokenSource closing = new CancellationTokenSource( );
@@ -57,7 +57,7 @@ namespace WindowsHelloDemo
             timer.Start( );
 
             Display( "Init ... ok" );
-            Display( $"Windows-Hello-Demo {version}, App {App.version}, WindowsHello {WindowsHello.version}, HelloSignIn {HelloSignIn.version}, SignatureCheck {SignatureCheck.version}, TestSigning {TestSigning.version}, TestAuthority {TestAuthority.version}, TestCatalog {TestCatalog.version}, DumpCheck {DumpCheck.version}, PerfShared {PerfShared.version}, PerfCheck {PerfCheck.version}, CertReport {CertReport.version}, VerifierReport {VerifierReport.version}, PackageCheck {PackageCheck.version}, ManifestReader {ManifestReader.version}, UiTree {UiTree.version}, EventWatch {EventWatch.version}, ShaderCheck {ShaderCheck.version}" );
+            Display( $"Windows-Hello-Demo {version}, App {App.version}, WindowsHello {WindowsHello.version}, HelloSignIn {HelloSignIn.version}, SignatureCheck {SignatureCheck.version}, TestSigning {TestSigning.version}, TestAuthority {TestAuthority.version}, TestCatalog {TestCatalog.version}, DumpCheck {DumpCheck.version}, PerfShared {PerfShared.version}, PerfCheck {PerfCheck.version}, CertReport {CertReport.version}, VerifierReport {VerifierReport.version}, PackageCheck {PackageCheck.version}, ManifestReader {ManifestReader.version}, UiTree {UiTree.version}, EventWatch {EventWatch.version}, ShaderCheck {ShaderCheck.version}, D3D12Check {D3D12Check.version}" );
             ( int leftRoots, int leftLeaves ) = TestAuthority.Leftovers( );
             if ( leftRoots + leftLeaves > 0 )
                 Display( $"Left over from chapter 3d: {leftRoots} test CA in CurrentUser\\Root, {leftLeaves} certificates; 3d or Delete removes them ( log: {TestAuthority.TrustLogFile} )." );
@@ -798,6 +798,21 @@ namespace WindowsHelloDemo
             } );
 
         }   // end: MenuDirectXRun_Click
+
+        /// <summary>
+        /// handler function -> chapter 12 with Direct3D 12: the shader in five forms ( DXBC and DXIL, with and without precise,
+        /// -Gis ) on every graphics card and on WARP, compared bit by bit with the CPU; in a worker thread
+        /// </summary>
+        private async void MenuDirectX12_Click( object sender, RoutedEventArgs e )
+        {
+            Display( $"Running the shader on Direct3D 12 in {D3D12Check.Forms.Length} forms over {ShaderCheck.Count} values ..." );
+            await Execute( async ( ) =>
+            {
+                foreach ( string line in await Task.Run( ( ) => D3D12Check.RunAll( ShaderCheck.Folder ) ) )
+                    Display( line );
+            } );
+
+        }   // end: MenuDirectX12_Click
 
         /// <summary>
         /// chapter 6: a report from the file dialog; it starts in the folder CertReports next to the program ( the two

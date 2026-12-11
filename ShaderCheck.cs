@@ -24,7 +24,11 @@ namespace WindowsHelloDemo
     /// <summary>
     /// the result of one compiler run: whether it worked, exit code, first message, the bytes of the shader and its container
     /// </summary>
-    public sealed record CompileResult( bool Ok, int ExitCode, string Message, byte[ ]? Bytes, string Container, long Milliseconds );
+    public sealed record CompileResult( bool Ok, int ExitCode, string Message, byte[ ]? Bytes, string Container, long Milliseconds )
+    {
+        /// <summary>the listing of the compiler ( /Fc, -Fc ) when it was asked for and written, else null ( since 0.1.1 )</summary>
+        public string? Listing { get; init; }
+    }   // end: CompileResult
 
     /// <summary>
     /// the counts of a bitwise comparison of the results of a shader with the two ways of the CPU
@@ -41,14 +45,14 @@ namespace WindowsHelloDemo
     /// Measured before ( 11.12.26, LAPTOP25, Intel(R) Graphics, journal Kapitel12/Laeufe/shaderprobe-1..3.txt ): fxc writes
     /// "mad" for the line, which lets the driver choose: the Intel graphics fused all 1,000,003 values, WARP rounded twice; the
     /// two ways differ in 299,673 values. With the keyword "precise" fxc writes mul and add, and both devices agree with two
-    /// roundings. DXIL is refused by Direct3D 11 ( E_INVALIDARG ); it needs Direct3D 12, which is not part of this chapter.
+    /// roundings. DXIL is refused by Direct3D 11 ( E_INVALIDARG ); it needs Direct3D 12, shown by D3D12Check ( since 0.1.1 ).
     /// created on: 11.12.26
     /// last edit: 11.12.26
     /// </summary>
     public static unsafe class ShaderCheck
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.1";
+        public static readonly string version = "0.1.1";
 
         /// <summary>number of values; not a multiple of 64, so the last thread group is only partly used</summary>
         public const int Count = 1_000_003;
@@ -150,7 +154,9 @@ namespace WindowsHelloDemo
         /// <param name="profile">cs_5_0 for fxc, cs_6_0 for dxc</param>
         /// <param name="folder">folder for the source and the result</param>
         /// <param name="name">name of the files without extension</param>
-        public static CompileResult Compile( string tool, string source, string profile, string folder, string name )
+        /// <param name="extra">one more switch first on the line, e.g. "-Gis" ( since 0.1.1, chapter 12 with Direct3D 12 )</param>
+        /// <param name="listing">also write the listing ( name.lst ) and give it in Listing ( since 0.1.1 )</param>
+        public static CompileResult Compile( string tool, string source, string profile, string folder, string name, string? extra = null, bool listing = false )
         {
             try
             {
@@ -160,7 +166,7 @@ namespace WindowsHelloDemo
                 SignatureResult own = SignatureCheck.Check( path );
                 if ( !own.Valid )
                     return ( new CompileResult( false, -1, $"{tool} not started, its own signature is not valid: " + own.Text, null, "", 0 ) );
-                return ( CompileWith( path, source, profile, folder, name ) );
+                return ( CompileWith( path, source, profile, folder, name, extra, listing ) );
             }
             catch ( Exception error )
             {   // the demo goes on
@@ -172,25 +178,34 @@ namespace WindowsHelloDemo
         /// <summary>
         /// as Compile, with a tool whose signature was checked ( the test calls it with a program that is not a compiler )
         /// </summary>
-        public static CompileResult CompileWith( string path, string source, string profile, string folder, string name )
+        public static CompileResult CompileWith( string path, string source, string profile, string folder, string name, string? extra = null, bool listing = false )
         {
             Directory.CreateDirectory( folder );
             string input = Path.Combine( folder, name + ".hlsl" );
             string output = Path.Combine( folder, name + ( profile.StartsWith( "cs_6", StringComparison.Ordinal ) ? ".dxil" : ".cso" ) );
+            string list = Path.Combine( folder, name + ".lst" );
             File.WriteAllText( input, source, new UTF8Encoding( false ) );
             if ( File.Exists( output ) )
                 File.Delete( output );   // an old result must not count as a new one
+            if ( File.Exists( list ) )
+                File.Delete( list );     // nor an old listing
             bool fxc = Path.GetFileName( path ).Equals( "fxc.exe", StringComparison.OrdinalIgnoreCase );
             string[ ] arguments = fxc
                 ? new[ ] { "/nologo", "/T", profile, "/E", "main", "/Fo", output, input }
                 : new[ ] { "-T", profile, "-E", "main", "-Fo", output, input };
+            List<string> line = new List<string>( arguments );
+            if ( listing )
+                line.InsertRange( line.Count - 1, new[ ] { fxc ? "/Fc" : "-Fc", list } );
+            if ( extra != null )
+                line.Insert( 0, extra );
             Stopwatch watch = Stopwatch.StartNew( );
-            ( int code, string text ) = Run( path, arguments );
+            ( int code, string text ) = Run( path, line );
             long ms = watch.ElapsedMilliseconds;
             if ( code != 0 || !File.Exists( output ) )
                 return ( new CompileResult( false, code, FirstLine( text ), null, "", ms ) );
             byte[ ] bytes = File.ReadAllBytes( output );
-            return ( new CompileResult( true, 0, text.Trim( ).Length > 0 ? FirstLine( text ) : "", bytes, Container( bytes ), ms ) );
+            return ( new CompileResult( true, 0, text.Trim( ).Length > 0 ? FirstLine( text ) : "", bytes, Container( bytes ), ms )
+                { Listing = listing && File.Exists( list ) ? File.ReadAllText( list ) : null } );
 
         }   // end: CompileResult CompileWith
 
