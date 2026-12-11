@@ -818,6 +818,30 @@ Pitfalls found:
 
 **Limits:** one computer, `tracelog` of the Windows SDK 10.0.26100, x64; the demo never starts an ETW session ( a session with administrator rights was not part of this chapter ); only two keywords of the runtime are switched on; at most 300 lines are shown, each value cut after 80 characters.
 
+## 12. DirectX ( fxc, dxc )
+
+The Windows SDK has two compilers for shaders, the small programs that run on the graphics card: `fxc` translates HLSL into DXBC ( shader model 5, Direct3D 11 ), `dxc` into DXIL ( shader model 6, Direct3D 12 ). The menu '12: DirectX (fxc, dxc)' ( `Alt+D` ) takes one compute shader, y = 1.1 · x + 0.3, through both and runs it. Direct3D 11 is called without any package: the demo calls its COM interfaces through function pointers, by their place in the table of each interface ( from `d3d11.h` and `dxgi.h` of the Windows SDK ).
+
+- **Show the tools and the devices:** `fxc`, `dxc` and the two libraries of `dxc` with version and signature; the graphics card and WARP ( the software device of Windows ) with name, memory, feature level and whether shaders may use `double`.
+- **Compile the shader with fxc and dxc:** the shader into DXBC and into DXIL, a second time with `precise`, and once with a missing semicolon, which both must refuse. For each result the size and the parts of its container; the files lie in `%LOCALAPPDATA%\Windows-Hello-Demo\Shaders`.
+- **Run it on the graphics card and on WARP, compare with the CPU:** the DXBC of `fxc`, with and without `precise`, over 1,000,003 values on both devices; each result is compared bit by bit with the CPU, once rounded twice ( multiply, round, add, round ) and once rounded once ( fused multiply and add, `MathF.FusedMultiplyAdd` ). At the end the DXIL of `dxc` is given to Direct3D 11, which must refuse it.
+
+```c#
+                fixed ( byte* p = shader )
+                    hr = ( ( delegate* unmanaged[ Stdcall ]<IntPtr, void*, nuint, IntPtr, IntPtr*, int> ) Function( device, 18 ) )( device, p, ( nuint ) shader.Length, IntPtr.Zero, &cs );   // ID3D11Device::CreateComputeShader
+```
+
+What it shows here ( measured 11.12.2026, Intel(R) Graphics, 128 MB of its own memory ): feature level 12_1 on both devices; the graphics card cannot use `double` in shaders, WARP can. `fxc` writes 860 bytes ( parts RDEF, ISGN, OSGN, SHEX, STAT ), `dxc` 3,412 bytes ( SFI0, ISG1, OSG1, PSV0, STAT, HASH, DXIL ). The same DXBC computes differently on the two devices: the graphics card matches the fused way in all 1,000,003 values, WARP the way with two roundings; the two ways differ in 299,673 values, by one step of the last bit. With `precise` both devices round twice.
+
+Pitfalls found:
+
+- for `1.1f * x + 0.3f` `fxc` writes one instruction, `mad`, and leaves it to the driver whether it rounds once or twice; so one compiled shader gives different bits on different devices. `precise` makes `fxc` write `mul` and `add` apart ( 880 instead of 860 bytes ), then both agree. Results of a shader that must be equal everywhere need `precise` ( or must allow the last bit to differ ).
+- Direct3D 11 refuses DXIL ( `CreateComputeShader` ends with `E_INVALIDARG` ); a shader for it must come from `fxc`. `dxc` with the profile `cs_5_0` does not refuse, it raises the profile to 6.0 with a warning ( measured with the probe before this chapter ).
+- `dxc` ends with an HRESULT when it fails ( 0x80004005 ), `fxc` with 1; the demo shows a negative exit code in hex.
+- the place of `D3D11_FEATURE_DOUBLES` is 1 ( 0 is the threading question ); asked with 0, the answer was an error, and the first probe took it for "no".
+
+**Limits:** one computer, one graphics card ( Intel ); `fxc` 10.0.26100.7705 and `dxc` 1.8.2502.11 of the Windows SDK 10.0.26100, x64; only compute shaders, only `float`; Direct3D 12 and running DXIL are not part of this chapter; the times shown include the start of the device and say little.
+
 ## Classes and requirements
 
 - 'WindowsHello' 0.1.2: asks Windows Hello, no user interface of its own, one question at a time.
@@ -836,11 +860,12 @@ Pitfalls found:
 - 'ManifestReader' 0.1.2: chapter 9, reads the manifests embedded in a program or library ( resource type 24, the file loaded as data only ), asks Windows on this computer with `CreateActCtx` whether it accepts each of them, and explains them in words; a prefix used without being declared is read all the same and named, a DTD is refused; only reading, no rights; no user interface of its own.
 - 'UiTree' 0.1.2: chapter 10, reads the element tree of a window through UI automation ( control view, as `inspect` ), names what a screen reader cannot tell ( usable without a name, an automation id twice, a menu item without an access key ), and records the changes of the focus in one program for a while ( the same element again within 50 ms counted, not shown; others only counted ); must not run on the thread of the window it reads; no user interface of its own.
 - 'EventWatch' 0.2.0: chapter 11, reads the events of the own `EventSource` and of the .NET runtime ( garbage collection, exceptions ) inside the program with an `EventListener` for a while, shows a line for the own events, exceptions and garbage collections and counts the rest; explains `tracelog` and lists the sessions it may see ( `tracelog -l`, only reading ); no rights; no user interface of its own.
-- 'MainWindow' 0.6.2 and 'App' 0.1: the demo, one menu for every chapter. All versions are shown at the start; closing waits for 3d.
+- 'ShaderCheck' 0.1: chapter 12, compiles a compute shader with `fxc` ( DXBC ) and `dxc` ( DXIL ) of the Windows SDK, only after their signatures were found valid, reads the parts of the containers, runs the shader through Direct3D 11 on the graphics card and on WARP ( own COM calls, no package ) and compares the results bit by bit with two roundings and one rounding on the CPU; no rights; no user interface of its own.
+- 'MainWindow' 0.7.0 and 'App' 0.1: the demo, one menu for every chapter. All versions are shown at the start; closing waits for 3d.
 - 'app.manifest' 0.1: embedded into the program; execution level `asInvoker`, Windows 10 and 11, DPI per monitor ( `PerMonitorV2` ); not in `WprHelper`.
-- Package number 0.8.0 ( `Version` in the project file ). Every source file carries its own number in its head, also the XAML and project files.
+- Package number 0.8.1 ( `Version` in the project file ). Every source file carries its own number in its head, also the XAML and project files.
 - .NET 11, `net11.0-windows10.0.26100.0` ( release 11.0.0 ). The Windows part comes from the package `Microsoft.Windows.SDK.NET.Ref`, which the .NET SDK fetches by itself.
-- Chapters 3, 4 and 5 need the Windows SDK ( `signtool`, `makecat`, `cdb`, and for chapter 5 the Windows Performance Toolkit with `wpr` and `wpaexporter` ); without it they say so. Chapter 6 needs only the report; the kit that writes it is part of the Windows SDK. Chapter 7 reads the registry and the logs without the SDK; `appverif.exe`, which writes them, is part of it. Chapter 8 reads a package without the SDK; `makeappx` and `makepri`, which write it, are part of it. Chapter 9 reads a manifest without the SDK; `mt`, which writes it, is part of it. Chapter 10 reads its window and records the focus without the SDK; only 'Start inspect' needs it. Chapter 11 reads its events without the SDK; only the explanation of `tracelog` needs it. Chapter 4 takes `cdb` from WinDbg ( package of Microsoft ) instead, when it is installed.
+- Chapters 3, 4 and 5 need the Windows SDK ( `signtool`, `makecat`, `cdb`, and for chapter 5 the Windows Performance Toolkit with `wpr` and `wpaexporter` ); without it they say so. Chapter 6 needs only the report; the kit that writes it is part of the Windows SDK. Chapter 7 reads the registry and the logs without the SDK; `appverif.exe`, which writes them, is part of it. Chapter 8 reads a package without the SDK; `makeappx` and `makepri`, which write it, are part of it. Chapter 9 reads a manifest without the SDK; `mt`, which writes it, is part of it. Chapter 10 reads its window and records the focus without the SDK; only 'Start inspect' needs it. Chapter 11 reads its events without the SDK; only the explanation of `tracelog` needs it. Chapter 12 needs the SDK for `fxc` and `dxc`; the devices are shown without it. The project allows unsafe code for the function pointers of chapter 12. Chapter 4 takes `cdb` from WinDbg ( package of Microsoft ) instead, when it is installed.
 - Package `Microsoft.Diagnostics.Runtime` 4.2.751201 ( release, signed by Microsoft and nuget.org ). With .NET 11 it puts these libraries into the program folder ( 3.3 MB together with ClrMD, counted in the built folder ): Azure.Core, Azure.Identity, Microsoft.Bcl.AsyncInterfaces, Microsoft.Diagnostics.NETCore.Client, Microsoft.Identity.Client, Microsoft.Identity.Client.Extensions.Msal, Microsoft.IdentityModel.Abstractions, Microsoft.Security.AntiSSRF, System.ClientModel, System.Memory.Data. Only release versions are used.
 - License: Apache 2.0, file `LICENSE`.
 

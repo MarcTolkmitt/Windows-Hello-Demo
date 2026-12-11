@@ -1,4 +1,4 @@
-<!-- file: MainWindow.xaml, version 0.3.3, created on: 01.12.26, last edit: 10.12.26 -->
+<!-- file: MainWindow.xaml, version 0.4.0, created on: 01.12.26, last edit: 11.12.26 -->
 <Window x:Class="WindowsHelloDemo.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -71,6 +71,11 @@
             <MenuItem x:Name="menuEvents" Header="11: _Events (EventSource, tracelog)">
                 <MenuItem x:Name="menuEventsRecord" Header="_Show the events of this program for 10 s" Click="MenuEventsRecord_Click"/>
                 <MenuItem x:Name="menuEventsExplain" Header="Explain _tracelog and list the sessions" Click="MenuEventsExplain_Click"/>
+            </MenuItem>
+            <MenuItem x:Name="menuDirectX" Header="12: _DirectX (fxc, dxc)">
+                <MenuItem x:Name="menuDirectXTools" Header="Show the _tools and the devices" Click="MenuDirectXTools_Click"/>
+                <MenuItem x:Name="menuDirectXCompile" Header="_Compile the shader with fxc and dxc" Click="MenuDirectXCompile_Click"/>
+                <MenuItem x:Name="menuDirectXRun" Header="_Run it on the graphics card and on WARP, compare with the CPU" Click="MenuDirectXRun_Click"/>
             </MenuItem>
         </Menu>
         <Border x:Name="statusBorder" DockPanel.Dock="Bottom" Background="#FFEEEEEE" Padding="10,4">

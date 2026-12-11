@@ -27,9 +27,9 @@ namespace WindowsHelloDemo
     {
         /// <summary>
         /// created on: 01.12.26
-        /// last edit: 10.12.26
+        /// last edit: 11.12.26
         /// </summary>
-        Version version = new Version( "0.6.2" );
+        Version version = new Version( "0.7.0" );
 
         readonly WindowsHello hello = new WindowsHello( );
         readonly CancellationTokenSource closing = new CancellationTokenSource( );
@@ -57,7 +57,7 @@ namespace WindowsHelloDemo
             timer.Start( );
 
             Display( "Init ... ok" );
-            Display( $"Windows-Hello-Demo {version}, App {App.version}, WindowsHello {WindowsHello.version}, HelloSignIn {HelloSignIn.version}, SignatureCheck {SignatureCheck.version}, TestSigning {TestSigning.version}, TestAuthority {TestAuthority.version}, TestCatalog {TestCatalog.version}, DumpCheck {DumpCheck.version}, PerfShared {PerfShared.version}, PerfCheck {PerfCheck.version}, CertReport {CertReport.version}, VerifierReport {VerifierReport.version}, PackageCheck {PackageCheck.version}, ManifestReader {ManifestReader.version}, UiTree {UiTree.version}, EventWatch {EventWatch.version}" );
+            Display( $"Windows-Hello-Demo {version}, App {App.version}, WindowsHello {WindowsHello.version}, HelloSignIn {HelloSignIn.version}, SignatureCheck {SignatureCheck.version}, TestSigning {TestSigning.version}, TestAuthority {TestAuthority.version}, TestCatalog {TestCatalog.version}, DumpCheck {DumpCheck.version}, PerfShared {PerfShared.version}, PerfCheck {PerfCheck.version}, CertReport {CertReport.version}, VerifierReport {VerifierReport.version}, PackageCheck {PackageCheck.version}, ManifestReader {ManifestReader.version}, UiTree {UiTree.version}, EventWatch {EventWatch.version}, ShaderCheck {ShaderCheck.version}" );
             ( int leftRoots, int leftLeaves ) = TestAuthority.Leftovers( );
             if ( leftRoots + leftLeaves > 0 )
                 Display( $"Left over from chapter 3d: {leftRoots} test CA in CurrentUser\\Root, {leftLeaves} certificates; 3d or Delete removes them ( log: {TestAuthority.TrustLogFile} )." );
@@ -757,6 +757,49 @@ namespace WindowsHelloDemo
         }   // end: MenuEventsExplain_Click
 
         /// <summary>
+        /// handler function -> chapter 12: fxc, dxc and their libraries ( version, signature ), the graphics card and WARP
+        /// ( adapter, feature level, double precision ); in a worker thread
+        /// </summary>
+        private async void MenuDirectXTools_Click( object sender, RoutedEventArgs e )
+        {
+            await Execute( async ( ) =>
+            {
+                foreach ( string line in await Task.Run( ShaderCheck.ToolsAndDevices ) )
+                    Display( line );
+            } );
+
+        }   // end: MenuDirectXTools_Click
+
+        /// <summary>
+        /// handler function -> chapter 12: the shader with fxc ( DXBC ) and dxc ( DXIL ), with precise, and a broken shader
+        /// with both; in a worker thread
+        /// </summary>
+        private async void MenuDirectXCompile_Click( object sender, RoutedEventArgs e )
+        {
+            await Execute( async ( ) =>
+            {
+                foreach ( string line in await Task.Run( ( ) => ShaderCheck.CompileAll( ShaderCheck.Folder ) ) )
+                    Display( line );
+            } );
+
+        }   // end: MenuDirectXCompile_Click
+
+        /// <summary>
+        /// handler function -> chapter 12: the shader with and without precise on the graphics card and on WARP over a million
+        /// values, compared bit by bit with the CPU; in a worker thread
+        /// </summary>
+        private async void MenuDirectXRun_Click( object sender, RoutedEventArgs e )
+        {
+            Display( $"Running the shader over {ShaderCheck.Count} values on the graphics card and on WARP ..." );
+            await Execute( async ( ) =>
+            {
+                foreach ( string line in await Task.Run( ( ) => ShaderCheck.RunAndCompare( ShaderCheck.Folder ) ) )
+                    Display( line );
+            } );
+
+        }   // end: MenuDirectXRun_Click
+
+        /// <summary>
         /// chapter 6: a report from the file dialog; it starts in the folder CertReports next to the program ( the two
         /// reports of the measured runs ), if it is there; null when cancelled
         /// </summary>
@@ -801,6 +844,7 @@ namespace WindowsHelloDemo
                 menuManifest.IsEnabled = false;
                 menuUi.IsEnabled = false;
                 menuEvents.IsEnabled = false;
+                menuDirectX.IsEnabled = false;
             }   // end: the menus wait for the action
             try
             {
@@ -825,6 +869,7 @@ namespace WindowsHelloDemo
                     menuManifest.IsEnabled = true;
                     menuUi.IsEnabled = true;
                     menuEvents.IsEnabled = true;
+                    menuDirectX.IsEnabled = true;
                 }   // end: free again
                 ShowState( );
             }
