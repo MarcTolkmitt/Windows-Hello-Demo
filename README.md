@@ -1200,7 +1200,18 @@ State 11.12.2026 ( chapter 12b, Direct3D 12, package 0.8.2 ), same computer ( In
 
 The first run of the click test failed by its own fault: it looked for the fourth item while menu 12 was closed after the third click, and UI automation does not see the items of a closed menu. The test now opens the menu first; the demo was not changed.
 
-The copy with the state after the barrier left wrong ( unordered access instead of copy source ) was caught on this computer without the debug layer: closing the command list refused it ( `Close` failed with `E_INVALIDARG` ). Not tested in chapter 12b: the case that the structures do not match the headers ( nothing can make them differ from outside, so the refusal itself never ran ), other graphics cards, the debug layer of Direct3D 12, `-Gfp` and shader models above 6.0, more than one computer.
+The copy with the state after the barrier left wrong ( unordered access instead of copy source ) was caught on this computer without the debug layer: closing the command list refused it ( `Close` failed with `E_INVALIDARG` ). State 11.12.2026 ( chapter 12b reviewed, package 0.8.3 ), same computer, without administrator rights, built from commit `e65870b` into an empty folder ( `0.8.3+e65870b…` ); the source taken twice from the commit with `git archive`, both archives equal by SHA-256 and `HEAD` the same before and after, because the version number is given to the build by hand ( the folder of the archive has no `.git` ); the DLL in all eight test folders compared by its hash. Only the changed checks are listed.
+
+|What it checks and why|How|Result|
+|-|-|-|
+|the last line read from the listings: as measured here ( `fast` without `precise`, not with `precise` or `-Gis` ), a missing listing and one without `fmul` ( "not seen" ), a form with `fast` on one line only ( "partly" ), fewer listings than forms; the real line of the menu item compared as a whole|test program|as expected|
+|what the graphics card computes is no longer written in the test but in a table of expectations, one line per card ( here only Intel(R) Graphics ); a card that is not in the table is only shown. Counter tests: with a table without this card the cases of the graphics card are only shown ( 12 in the test program, 4 in the click test ) and nothing fails; with a wrong line for Intel ( DXBC with `precise` as fused ) exactly the two cases of that form fail; broken lines of the table are refused|the same, run with three tables|as expected|
+|copies of `D3D12Check` with one thing broken, five new: the fixed last line of 0.8.2 back, "not seen" turned into "without", "partly" taken out, the listings not kept, `fadd` missing in the new search|the tests above against each copy of the committed source, and the unchanged source as a control|each of the 20 copies fails ( between 1 and 13 checks ), the control passes; the 29 copies of `ShaderCheck` fail as before|
+|the menu in the real demo and chapters 6 to 11 again|the test programs of chapters 6 to 12|as expected|
+
+The first run of the copies let one of the old ones not run at all: its text now stood twice in the source ( the new search uses the same pattern ), and the test refuses a copy whose text is not unique. That copy now uses a longer text; it fails again ( 2 checks ).
+
+Not tested in chapter 12b: the case that the structures do not match the headers ( nothing can make them differ from outside, so the refusal itself never ran ), other graphics cards, the debug layer of Direct3D 12, `-Gfp` and shader models above 6.0, more than one computer.
 
 Not tested in chapter 12: other graphics cards ( only Intel; whether a card from another maker fuses was not measured ), Direct3D 12 and running DXIL, other types than `float`, other shaders than compute shaders, a computer without the Windows SDK ( only a missing tool by name ), the times, more than one computer.
 
