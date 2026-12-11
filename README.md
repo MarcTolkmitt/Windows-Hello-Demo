@@ -1112,6 +1112,15 @@ State 10.12.2026 ( chapter 11, package 0.7.6 ), same computer, without administr
 |the menu in the real demo: version line, the eleven chapter menus in order, menu 11 with `Alt+E`; the recording ( during it all chapter menus usable, the item itself locked, afterwards free again ), the exception and garbage collection of the demo, the result line for 10 s; the explanation with the same sessions as `logman`; the demo ends when closed|test program with UI automation|as expected, 33 events in 10 s: 2 of the demo, 31 of the runtime|
 |chapters 6 to 10 again, with the eleventh menu in the order of the menus|the test programs of chapters 6 to 10|as expected; chapter 10 now reads 44 elements in the demo|
 
+State 11.12.2026 ( chapter 11 corrected after its review, package 0.8.0 ), same computer, without administrator rights, built from commit `0589351` into an empty folder ( `0.8.0+0589351…` ); the DLL in all six test folders compared by its hash. Only the changed checks are listed; all others of the table above ran again with the same result.
+
+|What it checks and why|How|Result|
+|-|-|-|
+|a recording stopped after 0.5 s must not see its own stop: no line with `TaskCanceledException`, exactly the one exception of the test in the result line ( before: "2 exceptions" )|test program|as expected|
+|a tool that ends with an exit code other than 0 gives no list but the code and the first line of its errors, else of its output, else "without a message"; `where.exe` with a name it cannot find ( exit 1 ) and, as the counter test, with one it finds ( exit 0, a list )|the same|as expected; `tracelog -l` itself ends with 0 here without rights ( measured before the change )|
+|copies with one protection taken out: the five new ones are waiting with an exception again ( twice: without the option, and the old `try`/`catch` ), the exit code not checked, the output read before the errors, the reason without the message|the tests above against each copy of the committed source, and the unchanged source as a control|each of the 31 fails ( between 1 and 10 checks ); the control passes|
+|the menu in the real demo and chapters 6 to 10 again|the test programs of chapters 6 to 11|as expected, 31 events in 10 s: 2 of the demo, 29 of the runtime, 1 exception|
+
 Not tested in chapter 11: an ETW session with administrator rights ( the commands shown were not run ), `traceview`, other keywords or levels of the runtime, events of other programs, a recording with more than 300 lines in the real demo ( only in the words ), a computer without the Windows SDK, more than one computer.
 
 Not tested in chapter 10: the trees of other programs ( only the own window ), the raw view and the content view of UI automation ( only the control view ), other events than the focus, a real screen reader, the work inside `inspect` and `accevent` ( `inspect` only started ), the demo when Windows scales the screen differently, more than one computer.
