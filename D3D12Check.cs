@@ -40,13 +40,14 @@ namespace WindowsHelloDemo
     /// Measured before ( 11.12.26, LAPTOP25, Intel(R) Graphics, driver 32.0.101.7079, journal Kapitel12/Laeufe/d3d12probe-*.txt ):
     /// the Intel graphics fused every form except DXBC with precise, WARP rounded twice in all five; in DXIL the driver fuses
     /// even with precise and with -Gis, although dxc writes fmul and fadd without "fast" there.
+    /// Since 0.1.1 the last line of the menu item is read from the listings of the three DXIL forms, not written in advance.
     /// created on: 11.12.26
     /// last edit: 11.12.26
     /// </summary>
     public static unsafe class D3D12Check
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.1";
+        public static readonly string version = "0.1.1";
 
         /// <summary>D3D_FEATURE_LEVEL_11_0, the least a Direct3D 12 device needs</summary>
         public const int MinimumLevel = 0xb000;
@@ -313,6 +314,32 @@ namespace WindowsHelloDemo
 
         }   // end: string Finding
 
+        /// <summary>
+        /// the last line of the menu item: for each DXIL form whether dxc wrote fmul and fadd with "fast", read from its listing
+        /// ( one listing per form in the order of Forms, null if there is none ); a form without listing or without such a
+        /// line is "not seen"
+        /// </summary>
+        public static string DxilLine( string?[ ] listings )
+        {
+            Regex multiplyAdd = new Regex( @"=\s*(fmul|fadd)\b" );
+            List<string> parts = new List<string>( );
+            for ( int i = 0; i < Forms.Length; i++ )
+            {   // one DXIL form
+                if ( Forms[ i ].Tool != "dxc.exe" )
+                    continue;
+                string? listing = i < listings.Length ? listings[ i ] : null;
+                List<string> lines = listing == null ? new List<string>( ) : Instructions( listing ).Where( l => multiplyAdd.IsMatch( l ) ).ToList( );
+                string what = lines.Count == 0 ? "not seen"
+                    : lines.All( l => l.Contains( " fast " ) ) ? "with \"fast\""
+                    : lines.Any( l => l.Contains( " fast " ) ) ? "partly with \"fast\""
+                    : "without \"fast\"";
+                string name = Forms[ i ].Name.Replace( "dxc cs_6_0 ", "" ).Replace( " ( DXIL )", "" );
+                parts.Add( $"{name} {what}" );
+            }   // end: one DXIL form
+            return ( "  dxc writes fmul and fadd: " + string.Join( ", ", parts ) + "; whether the driver fuses them is its own choice." );
+
+        }   // end: string DxilLine
+
         // ---------------------------------------------     Direct3D 12
 
         /// <summary>
@@ -521,6 +548,7 @@ namespace WindowsHelloDemo
                 }   // end: nothing runs
                 words.Add( $"Direct3D 12: the shader in {Forms.Length} forms, sizes of the structures as in the C headers ( {string.Join( ", ", HeaderSizes )} ):" );
                 List<( ShaderForm Form, byte[ ] Bytes )> shaders = new List<( ShaderForm, byte[ ] )>( );
+                string?[ ] listings = new string?[ Forms.Length ];
                 for ( int i = 0; i < Forms.Length; i++ )
                 {   // compile one form
                     ShaderForm f = Forms[ i ];
@@ -530,6 +558,7 @@ namespace WindowsHelloDemo
                         words.Add( $"  {f.Name}: not compiled, exit code {ShaderCheck.ExitText( r.ExitCode )}: {r.Message}" );
                         continue;
                     }   // end: this form fails
+                    listings[ i ] = r.Listing;
                     bool root = HasRootSignature( r.Bytes! );
                     string lines = r.Listing == null ? "no listing" : string.Join( " ; ", Instructions( r.Listing ) );
                     words.Add( $"  {f.Name}: {r.Bytes!.Length} bytes, root signature {( root ? "in the shader" : "MISSING" )}; {lines}" );
@@ -561,7 +590,7 @@ namespace WindowsHelloDemo
                     if ( seen.TryGetValue( Forms[ 1 ], out Comparison? dxbc ) && seen.TryGetValue( Forms[ 3 ], out Comparison? dxil ) )
                         words.Add( "    " + Finding( dxbc, dxil ) );
                 }   // end: one adapter
-                words.Add( "  dxc writes fmul and fadd with \"fast\" without precise and without it with precise or -Gis; whether the driver fuses them is its own choice." );
+                words.Add( DxilLine( listings ) );
             }
             catch ( Exception error )
             {   // the demo goes on

@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- file: Windows-Hello-Demo.csproj, version 0.4.2 ( the package number is Version below )
+  <!-- file: Windows-Hello-Demo.csproj, version 0.4.3 ( the package number is Version below )
        created on: 01.12.26
        last edit: 11.12.26 -->
 
@@ -12,7 +12,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
-    <Version>0.8.2</Version>
+    <Version>0.8.3</Version>
     <!-- chapter 12: Direct3D 11 and 12 are called through function pointers of their COM interfaces ( ShaderCheck, D3D12Check ) -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- execution level asInvoker, Windows 10/11, DPI per monitor; see the head of app.manifest -->
