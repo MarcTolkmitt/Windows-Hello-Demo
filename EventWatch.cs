@@ -36,16 +36,17 @@ namespace WindowsHelloDemo
     /// user may see, and tells how a session for the demo is started; starting one needs administrator rights.
     /// Measured before ( 10.12.26, LAPTOP25, journal Kapitel11/Laeufe/etw-ohne-rechte.txt ): without administrator rights
     /// "tracelog -l" showed 1 session, with them 38; "tracelog -start" was refused ( error 5, access denied ).
-    /// Measured with the test ( 10.12.26, four recordings ): the runtime hands its events over in another thread, the exception
+    /// Measured with the test ( 10.12.26, five recordings ): the runtime hands its events over in another thread, the exception
     /// 8 to 22 ms after the first own event; the time of a line is when it arrived, so an exception can stand after an own event
     /// written later.
+    /// Measured ( 11.12.26, LAPTOP25, without administrator rights ): "tracelog -l" ends with exit code 0.
     /// created on: 10.12.26
-    /// last edit: 10.12.26
+    /// last edit: 11.12.26
     /// </summary>
     public static class EventWatch
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.1";
+        public static readonly string version = "0.2.0";
 
         /// <summary>name of the EventSource of the .NET runtime</summary>
         public const string RuntimeSource = "Microsoft-Windows-DotNETRuntime";
@@ -122,8 +123,9 @@ namespace WindowsHelloDemo
         }   // end: string Line
 
         /// <summary>
-        /// The words for a recording: a line per shown event ( at most MaxLines ), then the count per source and per name of
-        /// the runtime events that were only counted, the sources of this process, and the result line.
+        /// The words for a recording: a line per shown event ( at most MaxLines ), then the count per name of the events that
+        /// were only counted ( all of the runtime: the own source is always shown, no other source is switched on ), the
+        /// sources of this process, and the result line.
         /// </summary>
         public static List<string> Describe( IReadOnlyList<EventRow> rows, IReadOnlyList<string> sources, TimeSpan recorded )
         {
@@ -163,13 +165,11 @@ namespace WindowsHelloDemo
             using ( Listener listener = new Listener( watch ) )
             {   // listen
                 during?.Invoke( );
-                try
-                {
-                    await Task.Delay( time, stop );
-                }
-                catch ( OperationCanceledException )
-                {   // stopped early: what was recorded is still shown
-                }   // end: stopped early
+                /* stopped early: what was recorded is still shown.
+                 *  - waiting without an exception: a thrown TaskCanceledException would itself be an event of the runtime
+                 *    in this recording ( measured with the test, 10.12.26: one line and one exception more )
+                 */
+                await Task.Delay( time, stop ).ConfigureAwait( ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext );
                 recorded = watch.Elapsed;
                 await Task.Delay( Drain );
                 rows = listener.Rows.OrderBy( r => r.Milliseconds ).ToList( );
@@ -273,7 +273,7 @@ namespace WindowsHelloDemo
                     words.Add( $"  sessions this program can see ( tracelog -l ): {sessions.Count}" + ( sessions.Count > 0 ? ": " + string.Join( ", ", sessions ) : "" ) );
                 }   // end: the sessions
             }   // end: list the sessions
-            WindowsIdentity identity = WindowsIdentity.GetCurrent( );
+            using WindowsIdentity identity = WindowsIdentity.GetCurrent( );
             bool admin = new WindowsPrincipal( identity ).IsInRole( WindowsBuiltInRole.Administrator );
             bool logUsers = identity.Groups?.Contains( new SecurityIdentifier( "S-1-5-32-559" ) ) ?? false;
             words.Add( $"  this program runs with administrator rights: {( admin ? "yes" : "no" )}; in the group 'Performance Log Users': {( logUsers ? "yes" : "no" )}" );
@@ -285,9 +285,22 @@ namespace WindowsHelloDemo
         }   // end: Task<List<string>> Explain
 
         /// <summary>
-        /// runs "tracelog -l" with a time limit of 20 s; the output, or null and the reason. Never throws.
+        /// the reason of a program that ended with an exit code other than 0: the code and the first line of the errors,
+        /// or of the output if there are no errors
         /// </summary>
-        static ( string? output, string problem ) RunList( string tool )
+        public static string Failed( int code, string errors, string output )
+        {
+            string? line = errors.Split( '\n' ).Select( l => l.Trim( ) ).FirstOrDefault( l => l.Length > 0 )
+                ?? output.Split( '\n' ).Select( l => l.Trim( ) ).FirstOrDefault( l => l.Length > 0 );
+            return ( $"ended with exit code {code}" + ( line != null ? ": " + line : ", without a message" ) );
+
+        }   // end: string Failed
+
+        /// <summary>
+        /// runs the tool with one argument ( "tracelog -l" ) and a time limit of 20 s; the output, or null and the reason
+        /// ( also when it ends with an exit code other than 0 ). Never throws.
+        /// </summary>
+        public static ( string? output, string problem ) RunList( string tool, string argument = "-l" )
         {
             try
             {
@@ -298,7 +311,7 @@ namespace WindowsHelloDemo
                     RedirectStandardOutput = true,
                     RedirectStandardError = true
                 };
-                start.ArgumentList.Add( "-l" );
+                start.ArgumentList.Add( argument );
                 using Process process = Process.Start( start ) ?? throw new InvalidOperationException( "the process did not start" );
                 Task<string> output = process.StandardOutput.ReadToEndAsync( );
                 Task<string> errors = process.StandardError.ReadToEndAsync( );
@@ -313,8 +326,10 @@ namespace WindowsHelloDemo
                     }   // end: ended in the meantime
                     return ( null, process.WaitForExit( 5000 ) ? "time limit of 20 s reached, stopped" : $"time limit of 20 s reached, still running ( pid {process.Id} )" );
                 }   // end: hangs
-                if ( !output.Wait( 5000 ) )
+                if ( !output.Wait( 5000 ) || !errors.Wait( 5000 ) )
                     return ( null, "the output was not complete after 5 s" );
+                if ( process.ExitCode != 0 )
+                    return ( null, Failed( process.ExitCode, errors.Result, output.Result ) );
                 return ( output.Result, "" );
             }
             catch ( Exception error )
