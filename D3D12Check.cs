@@ -42,13 +42,14 @@ namespace WindowsHelloDemo
     /// even with precise and with -Gis, although dxc writes fmul and fadd without "fast" there.
     /// Since 0.1.1 the last line of the menu item is read from the listings of the three DXIL forms, not written in advance.
     /// Since 0.2.0 it names "contract" as well as "fast": in the LLVM of DXIL either flag lets multiply and add be fused.
+    /// Since 0.2.1 an adapter whose description fails is released ( DescribeOrRelease ).
     /// created on: 11.12.26
     /// last edit: 14.12.26
     /// </summary>
     public static unsafe class D3D12Check
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.2.0";
+        public static readonly string version = "0.2.1";
 
         /// <summary>D3D_FEATURE_LEVEL_11_0, the least a Direct3D 12 device needs</summary>
         public const int MinimumLevel = 0xb000;
@@ -368,7 +369,7 @@ namespace WindowsHelloDemo
                     IntPtr a = IntPtr.Zero;
                     if ( ( ( delegate* unmanaged[ Stdcall ]<IntPtr, uint, IntPtr*, int> ) Function( factory, FactoryEnumAdapters1 ) )( factory, i, &a ) < 0 )
                         break;   // DXGI_ERROR_NOT_FOUND after the last one
-                    ( string name, uint flags ) = Describe( a );
+                    ( string name, uint flags ) = DescribeOrRelease( a );
                     if ( ( flags & SoftwareAdapter ) != 0 )
                     {   // software: comes as WARP below
                         Release( a );
@@ -379,7 +380,7 @@ namespace WindowsHelloDemo
                 IntPtr w = IntPtr.Zero;
                 g = IID_Adapter1;
                 Check( "EnumWarpAdapter", ( ( delegate* unmanaged[ Stdcall ]<IntPtr, Guid*, IntPtr*, int> ) Function( factory, FactoryEnumWarpAdapter ) )( factory, &g, &w ) );
-                list.Add( ( "WARP " + Describe( w ).Item1, w ) );
+                list.Add( ( "WARP " + DescribeOrRelease( w ).Item1, w ) );
             }
             catch
             {   // nothing half: release what was found
@@ -405,6 +406,24 @@ namespace WindowsHelloDemo
             return ( new string( ( char* ) desc ).TrimEnd( ), *( uint* ) ( desc + 304 ) );
 
         }   // end: ( string, uint ) Describe
+
+        /// <summary>
+        /// as Describe; when it fails, the adapter is released here, because it is not yet in the list that the caller releases
+        /// ( since 0.2.1; before, such an adapter stayed )
+        /// </summary>
+        static ( string, uint ) DescribeOrRelease( IntPtr adapter )
+        {
+            try
+            {
+                return ( Describe( adapter ) );
+            }
+            catch
+            {   // not in the list yet
+                Release( adapter );
+                throw;
+            }   // end: not in the list yet
+
+        }   // end: ( string, uint ) DescribeOrRelease
 
         /// <summary>
         /// Runs a compiled shader with its root signature on WARP or on the first graphics card over the inputs and gives the

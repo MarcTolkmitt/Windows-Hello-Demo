@@ -46,13 +46,14 @@ namespace WindowsHelloDemo
     /// "mad" for the line, which lets the driver choose: the Intel graphics fused all 1,000,003 values, WARP rounded twice; the
     /// two ways differ in 299,673 values. With the keyword "precise" fxc writes mul and add, and both devices agree with two
     /// roundings. DXIL is refused by Direct3D 11 ( E_INVALIDARG ); it needs Direct3D 12, shown by D3D12Check ( since 0.1.1 ).
+    /// Since 0.2.0 only that refusal counts as expected ( DxilOnD3D11 ), and the comment of Inputs says how its values wrap.
     /// created on: 11.12.26
-    /// last edit: 11.12.26
+    /// last edit: 14.12.26
     /// </summary>
     public static unsafe class ShaderCheck
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.1.1";
+        public static readonly string version = "0.2.0";
 
         /// <summary>number of values; not a multiple of 64, so the last thread group is only partly used</summary>
         public const int Count = 1_000_003;
@@ -234,7 +235,10 @@ namespace WindowsHelloDemo
         // ---------------------------------------------     the comparison
 
         /// <summary>
-        /// the input values: integers spread over -10005 ... 10005, divided by 13, so that most of them are not exact in binary
+        /// the input values: integers divided by 13, so that most of them are not exact in binary. The product i * 7919 leaves
+        /// the range of int from i = 271,181 on and wraps ( unchecked ); so the integers lie in -10005 ... 10005 only up to there
+        /// and in -30015 ... 10005 for all 1,000,003 values ( counted 14.12.26 ). Kept as it is: every number measured in
+        /// chapter 12 comes from these values, and the CPU and the devices get the same ones ( since 0.2.0 said so here ).
         /// </summary>
         public static float[ ] Inputs( int count )
         {
@@ -603,15 +607,16 @@ namespace WindowsHelloDemo
                 CompileResult dxil = Compile( "dxc.exe", Source, "cs_6_0", folder, "shader" );
                 if ( dxil.Ok )
                 {   // DXIL on Direct3D 11
+                    string? refusal = null;
                     try
                     {
                         Execute( Warp, dxil.Bytes!, new float[ 64 ] );
-                        words.Add( "  DXIL on Direct3D 11: accepted ( not expected )" );
                     }
-                    catch ( InvalidOperationException error )
-                    {   // refused
-                        words.Add( "  DXIL on Direct3D 11: " + error.Message + ", as expected: DXIL needs Direct3D 12" );
-                    }   // end: refused
+                    catch ( Exception error )
+                    {   // refused, or failed somewhere else
+                        refusal = error.Message;
+                    }   // end: refused, or failed somewhere else
+                    words.Add( DxilOnD3D11( refusal ) );
                 }   // end: DXIL on Direct3D 11
                 words.Add( "  fxc writes \"mad\" for multiply and add; the driver may fuse it or not. \"precise\" makes fxc write mul and add apart." );
             }
@@ -622,6 +627,21 @@ namespace WindowsHelloDemo
             return ( words );
 
         }   // end: List<string> RunAndCompare
+
+        /// <summary>
+        /// the line about the DXIL on Direct3D 11: only CreateComputeShader with E_INVALIDARG is the refusal that is expected;
+        /// any other error ( no device, another step, another code ) is named as such ( since 0.2.0; before, every error read
+        /// "as expected" ); null means it was accepted
+        /// </summary>
+        public static string DxilOnD3D11( string? error )
+        {
+            if ( error == null )
+                return ( "  DXIL on Direct3D 11: accepted ( not expected )" );
+            if ( error.StartsWith( "CreateComputeShader failed ( 0x80070057 )", StringComparison.Ordinal ) )
+                return ( "  DXIL on Direct3D 11: " + error + ", as expected: DXIL needs Direct3D 12" );
+            return ( "  DXIL on Direct3D 11: not tried to the end, " + error );
+
+        }   // end: string DxilOnD3D11
 
     }   // end: ShaderCheck
 
