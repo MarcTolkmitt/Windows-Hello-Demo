@@ -1213,7 +1213,18 @@ State 11.12.2026 ( chapter 12b reviewed, package 0.8.3 ), same computer, without
 
 The first run of the copies let one of the old ones not run at all: its text now stood twice in the source ( the new search uses the same pattern ), and the test refuses a copy whose text is not unique. That copy now uses a longer text; it fails again ( 2 checks ).
 
-Not tested in chapter 12b: the case that the structures do not match the headers ( nothing can make them differ from outside, so the refusal itself never ran ), other graphics cards, the debug layer of Direct3D 12, `-Gfp` and shader models above 6.0, more than one computer.
+State 14.12.2026 ( chapter 12b reviewed again, package 0.9.0 ), same computer, without administrator rights, built from commit `0f1666c` into an empty folder ( `0.9.0+0f1666c…` ) in the same way as on 11.12.2026 ( two equal archives, `HEAD` the same before and after, the DLL in all test folders compared by its hash ). Only the changed checks are listed.
+
+|What it checks and why|How|Result|
+|-|-|-|
+|the expectation for a graphics card holds only for the driver it was measured with: the table now carries the driver version, read from the registry ( the display class, `DriverDesc` equal to the name of the adapter ). The same card with another driver counts as not in the table, its cases are only shown; a line without the driver or with a broken version is refused|test program, run with four tables: the real one, one without this card, one for this card with another driver, one with a wrong line for Intel|the real table: as expected; without this card and with another driver: the 12 cases of the graphics card only shown, nothing fails ( click test: 4 ); the wrong line: exactly the two cases of that form fail|
+|the last line names `contract` as well as `fast`: a listing with `contract` only, one with other flags only ( `reassoc`, `nnan`: "without" ), one with `fast` and `contract` mixed; the real line of the menu item compared as a whole|test program|as expected|
+|copies of `D3D12Check` with one thing broken, two new: `contract` not counted, `contract` not named|the tests above against each copy of the committed source, and the unchanged source as a control|each of the 22 copies fails, the control passes; the 29 copies of `ShaderCheck` fail as before|
+|the menu in the real demo and chapters 6 to 11 again|the test programs of chapters 6 to 12|as expected|
+
+A first run of the click tests was stopped: they opened the demo in front while the computer was in use, and a menu closed under the test. The same build passed all click tests when nobody worked on the computer. The click tests still bring the demo to the front for their run; that is to be changed in its own round.
+
+Not tested in chapter 12b: the case that the structures do not match the headers ( nothing can make them differ from outside, so the refusal itself never ran ), other graphics cards, the debug layer of Direct3D 12, `-Gfp` and shader models above 6.0, more than one computer; only the first graphics card is looked up in the table, and what the test does with a second one was never seen here ( this computer has one; **Update 14.12.26** ); a listing with `contract` from `dxc` itself ( the case is built by hand ).
 
 Not tested in chapter 12: other graphics cards ( only Intel; whether a card from another maker fuses was not measured ), Direct3D 12 and running DXIL, other types than `float`, other shaders than compute shaders, a computer without the Windows SDK ( only a missing tool by name ), the times, more than one computer.
 
