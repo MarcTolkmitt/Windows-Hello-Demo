@@ -41,13 +41,14 @@ namespace WindowsHelloDemo
     /// the Intel graphics fused every form except DXBC with precise, WARP rounded twice in all five; in DXIL the driver fuses
     /// even with precise and with -Gis, although dxc writes fmul and fadd without "fast" there.
     /// Since 0.1.1 the last line of the menu item is read from the listings of the three DXIL forms, not written in advance.
+    /// Since 0.2.0 it names "contract" as well as "fast": in the LLVM of DXIL either flag lets multiply and add be fused.
     /// created on: 11.12.26
-    /// last edit: 11.12.26
+    /// last edit: 14.12.26
     /// </summary>
     public static unsafe class D3D12Check
     {
         /// <summary>version of the class</summary>
-        public static readonly string version = "0.1.1";
+        public static readonly string version = "0.2.0";
 
         /// <summary>D3D_FEATURE_LEVEL_11_0, the least a Direct3D 12 device needs</summary>
         public const int MinimumLevel = 0xb000;
@@ -315,13 +316,14 @@ namespace WindowsHelloDemo
         }   // end: string Finding
 
         /// <summary>
-        /// the last line of the menu item: for each DXIL form whether dxc wrote fmul and fadd with "fast", read from its listing
-        /// ( one listing per form in the order of Forms, null if there is none ); a form without listing or without such a
-        /// line is "not seen"
+        /// the last line of the menu item: for each DXIL form whether dxc wrote fmul and fadd with a flag that allows fusing
+        /// ( "fast", or "contract" alone ), read from its listing ( one listing per form in the order of Forms, null if there
+        /// is none ); a form without listing or without such a line is "not seen"
         /// </summary>
         public static string DxilLine( string?[ ] listings )
         {
             Regex multiplyAdd = new Regex( @"=\s*(fmul|fadd)\b" );
+            Func<string, bool> fuses = l => l.Contains( " fast " ) || l.Contains( " contract " );   // both let LLVM fuse
             List<string> parts = new List<string>( );
             for ( int i = 0; i < Forms.Length; i++ )
             {   // one DXIL form
@@ -329,10 +331,17 @@ namespace WindowsHelloDemo
                     continue;
                 string? listing = i < listings.Length ? listings[ i ] : null;
                 List<string> lines = listing == null ? new List<string>( ) : Instructions( listing ).Where( l => multiplyAdd.IsMatch( l ) ).ToList( );
+                int allow = lines.Count( fuses );
+                List<string> kinds = new List<string>( );
+                if ( lines.Any( l => l.Contains( " fast " ) ) )
+                    kinds.Add( "\"fast\"" );
+                if ( lines.Any( l => l.Contains( " contract " ) && !l.Contains( " fast " ) ) )
+                    kinds.Add( "\"contract\"" );
+                string flag = string.Join( " and ", kinds );
                 string what = lines.Count == 0 ? "not seen"
-                    : lines.All( l => l.Contains( " fast " ) ) ? "with \"fast\""
-                    : lines.Any( l => l.Contains( " fast " ) ) ? "partly with \"fast\""
-                    : "without \"fast\"";
+                    : allow == lines.Count ? "with " + flag
+                    : allow > 0 ? "partly with " + flag
+                    : "without \"fast\" or \"contract\"";
                 string name = Forms[ i ].Name.Replace( "dxc cs_6_0 ", "" ).Replace( " ( DXIL )", "" );
                 parts.Add( $"{name} {what}" );
             }   // end: one DXIL form
